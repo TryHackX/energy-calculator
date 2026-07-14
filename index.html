@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pl">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Kalkulator Zużycia Energii</title>
+        <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="css/style.css" />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+    </head>
+
+    <body class="dark-mode">
+        <div id="app">
+            <!-- Header -->
+            <header class="app-header non-printable">
+                <div class="logo">
+                    ⚡ Kalkulator Energii
+                    <small
+                        style="
+                            font-size: 0.6rem;
+                            color: var(--text-muted);
+                            font-weight: normal;
+                            margin-left: 5px;
+                        "
+                        >by tryhackx.org</small
+                    >
+                </div>
+                <div class="header-right">
+                    <div class="header-actions nav-menu">
+                        <button id="edit-tariff-btn" class="btn btn-secondary btn-sm">
+                            ⚙ Taryfa
+                        </button>
+                        <button id="export-btn" class="btn btn-secondary btn-sm">
+                            Eksport JSON
+                        </button>
+                        <button id="import-btn-trigger" class="btn btn-secondary btn-sm">
+                            Import JSON
+                        </button>
+                        <button id="print-btn" class="btn btn-secondary btn-sm">
+                            Drukuj / PDF
+                        </button>
+                        <button id="reset-all-btn" class="btn btn-danger btn-sm">
+                            Przywróć Domyślne
+                        </button>
+                    </div>
+                    <div id="quick-slots" class="quick-slots non-printable">
+                        <!-- Quick save slots injected via JS -->
+                    </div>
+                </div>
+                <input type="file" id="import-file" accept=".json" class="hidden" />
+            </header>
+
+            <!-- Main Content -->
+            <main class="dashboard-grid">
+                <!-- Summary Section -->
+                <section class="card summary-card">
+                    <h2>Podsumowanie Kosztów</h2>
+                    <div class="summary-stats">
+                        <div class="stat-item">
+                            <span class="label">Dziennie</span>
+                            <div class="value-group">
+                                <span class="cost nowrap" id="daily-cost">0.00 zł</span>
+                                <span class="kwh nowrap" id="daily-kwh">0.00 kWh</span>
+                            </div>
+                        </div>
+                        <div class="stat-item">
+                            <span class="label">
+                                <span id="period-mode-label">Miesięcznie</span>
+                                <div>
+                                    <div class="period-select-container">
+                                        <span
+                                            id="current-period-label"
+                                            style="
+                                                font-weight: normal;
+                                                font-size: 0.8em;
+                                                color: var(--text-muted);
+                                            "
+                                            >(30 dni)</span
+                                        >
+                                        <button
+                                            id="date-trigger-btn"
+                                            class="btn-icon-small"
+                                            title="Zmień okres"
+                                        >
+                                            📅
+                                        </button>
+                                    </div>
+                                </div>
+                            </span>
+                            <div class="value-group">
+                                <span class="cost nowrap" id="monthly-cost">0.00 zł</span>
+                                <span class="kwh nowrap" id="monthly-kwh">0.00 kWh</span>
+                            </div>
+                            <div class="period-footnote hidden" id="period-avg"></div>
+                        </div>
+                        <div class="stat-item">
+                            <span class="label">Rocznie</span>
+                            <div class="value-group">
+                                <span class="cost nowrap" id="yearly-cost">0.00 zł</span>
+                                <span class="kwh nowrap" id="yearly-kwh">0.00 kWh</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Device List Section -->
+                <section class="card device-list-card">
+                    <div class="card-header">
+                        <h2>Twoje Urządzenia</h2>
+                        <button id="add-device-btn" class="btn btn-primary">
+                            + Dodaj Urządzenie
+                        </button>
+                    </div>
+                    <div id="device-list" class="device-list">
+                        <!-- Devices will run here -->
+                        <div class="empty-state">Brak urządzeń. Dodaj pierwsze urządzenie!</div>
+                    </div>
+                </section>
+            </main>
+        </div>
+
+        <!-- Modals -->
+        <div id="modal-container" class="modal-container hidden">
+            <div class="modal-backdrop"></div>
+
+            <!-- Tariff Modal -->
+            <div id="tariff-modal" class="modal hidden">
+                <div class="modal-header">
+                    <h3>Konfiguracja Taryfy</h3>
+                    <p>Wybierz typ taryfy i ustal stawki.</p>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Grupa Taryfowa</label>
+                        <div class="tariff-selector">
+                            <button class="tariff-opt active" data-type="fixed">Stała</button>
+                            <button class="tariff-opt" data-type="variable">
+                                Zmienna (Strefy)
+                            </button>
+                            <button class="tariff-opt" data-type="variableX">
+                                ZmiennaX (Zaawansowana)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="tariff-config-area">
+                        <!-- Dynamic Content -->
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="save-tariff-btn" class="btn btn-primary full-width">
+                        Zapisz i Przejdź Dalej
+                    </button>
+                </div>
+            </div>
+
+            <!-- Device Modal -->
+            <div id="device-modal" class="modal hidden">
+                <div class="modal-header">
+                    <h3 id="device-modal-title">Dodaj Urządzenie</h3>
+                </div>
+                <div class="modal-body">
+                    <div class="form-row">
+                        <div class="form-group grow">
+                            <label>Nazwa</label>
+                            <input type="text" id="dev-name" placeholder="np. Lodówka" />
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Moc (W)</label>
+                            <input type="number" id="dev-power" placeholder="0" min="0" />
+                        </div>
+                        <div class="form-group">
+                            <label>Ilość (szt)</label>
+                            <input type="number" id="dev-qty" value="1" min="1" />
+                        </div>
+                    </div>
+
+                    <div class="schedule-section">
+                        <div class="section-header">
+                            <h4>Harmonogram Pracy</h4>
+                            <button id="add-schedule-btn" class="btn btn-sm btn-secondary">
+                                + Dodaj Godziny
+                            </button>
+                        </div>
+                        <div id="schedule-list" class="schedule-list">
+                            <!-- Dynamic Schedules -->
+                        </div>
+                        <small>Maksymalnie 6 stref pracy.</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="cancel-device-btn" class="btn btn-ghost">Anuluj</button>
+                    <button id="save-device-btn" class="btn btn-primary">Zapisz Urządzenie</button>
+                </div>
+            </div>
+
+            <!-- Reset Confirmation Modal -->
+            <div id="reset-modal" class="modal hidden" style="max-width: 400px">
+                <div class="modal-header">
+                    <h3 style="color: #f44336">Przywracanie Domyślnych</h3>
+                </div>
+                <div class="modal-body">
+                    <p>Czy na pewno chcesz przywrócić ustawienia domyślne?</p>
+                    <p style="font-size: 0.9em; color: var(--text-muted); margin-top: 5px">
+                        Spowoduje to <strong>usunięcie wszystkich Twoich urządzeń</strong> i
+                        ustawienie taryfy na wartości początkowe.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button id="cancel-reset-btn" class="btn btn-ghost">Anuluj</button>
+                    <button id="confirm-reset-btn" class="btn btn-danger">Tak, Przywróć</button>
+                </div>
+            </div>
+
+            <!-- Delete Device Modal -->
+            <div id="delete-device-modal" class="modal hidden" style="max-width: 400px">
+                <div class="modal-header">
+                    <h3>Usuń Urządzenie</h3>
+                </div>
+                <div class="modal-body">
+                    <p>Czy na pewno chcesz usunąć to urządzenie?</p>
+                    <p id="delete-device-name" style="font-weight: bold; margin-top: 10px"></p>
+                </div>
+                <div class="modal-footer">
+                    <button id="cancel-delete-btn" class="btn btn-ghost">Anuluj</button>
+                    <button id="confirm-delete-btn" class="btn btn-danger">Usuń</button>
+                </div>
+            </div>
+
+            <!-- Slot Rename Modal -->
+            <div id="slot-rename-modal" class="modal hidden" style="max-width: 400px">
+                <div class="modal-header">
+                    <h3>Zmień nazwę profilu</h3>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Nazwa profilu</label>
+                        <input
+                            type="text"
+                            id="slot-name-input"
+                            maxlength="24"
+                            placeholder="np. Dom zimą"
+                        />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="cancel-slot-rename-btn" class="btn btn-ghost">Anuluj</button>
+                    <button id="confirm-slot-rename-btn" class="btn btn-primary">Zapisz</button>
+                </div>
+            </div>
+
+            <!-- Slot Clear Confirmation Modal -->
+            <div id="slot-clear-modal" class="modal hidden" style="max-width: 400px">
+                <div class="modal-header">
+                    <h3>Usuń profil</h3>
+                </div>
+                <div class="modal-body">
+                    <p>Czy na pewno chcesz usunąć ten profil?</p>
+                    <p id="slot-clear-name" style="font-weight: bold; margin-top: 10px"></p>
+                    <p style="font-size: 0.9em; color: var(--text-muted); margin-top: 5px">
+                        Bieżące wyliczenie pozostanie bez zmian.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button id="cancel-slot-clear-btn" class="btn btn-ghost">Anuluj</button>
+                    <button id="confirm-slot-clear-btn" class="btn btn-danger">Usuń</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Date Selection Modal -->
+        <div id="date-modal" class="modal hidden">
+            <div class="modal-header">
+                <h3>Wybierz Okres</h3>
+                <button id="date-modal-close" class="btn-icon">✕</button>
+            </div>
+            <div class="modal-body" style="text-align: center">
+                <div id="calendar-view" class="calendar-container">
+                    <!-- Injected via JS -->
+                </div>
+                <div class="custom-range-box">
+                    <label class="range-label">Niestandardowy zakres (od – do)</label>
+                    <div class="range-inputs">
+                        <input type="date" id="range-from" />
+                        <span>–</span>
+                        <input type="date" id="range-to" />
+                    </div>
+                    <button id="apply-range-btn" class="btn btn-primary full-width">
+                        Zastosuj Zakres
+                    </button>
+                </div>
+                <div
+                    style="
+                        margin-top: 20px;
+                        border-top: 1px solid var(--border-color);
+                        padding-top: 15px;
+                    "
+                >
+                    <button id="set-standard-btn" class="btn btn-secondary full-width">
+                        Ustaw Standardowy (30 dni)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <script type="module" src="js/app.js"></script>
+    </body>
+</html>
