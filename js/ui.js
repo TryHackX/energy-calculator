@@ -252,7 +252,7 @@ function addZoneRow(e, t = null) {
     if (!n || n.children.length >= 8) return;
     const d = document.createElement("div");
     ((d.className = "variable-zone-row zone-row"),
-        (d.innerHTML = `\n        <input type="time" class="z-from" value="${t ? t.from : "00:00"}">\n        <span>-</span>\n        <input type="time" class="z-to" value="${t ? t.to : "00:00"}">\n        <input type="number" class="z-price" step="0.01" value="${t ? t.price : ""}" placeholder="Cena" style="width:80px">\n        <button type="button" class="btn-icon zone-del-btn">✕</button>\n    `),
+        (d.innerHTML = `\n        <input type="time" class="z-from" value="${t ? escapeHtml(t.from) : "00:00"}">\n        <span>-</span>\n        <input type="time" class="z-to" value="${t ? escapeHtml(t.to) : "00:00"}">\n        <input type="number" class="z-price" step="0.01" value="${t ? escapeHtml(t.price) : ""}" placeholder="Cena" style="width:80px">\n        <button type="button" class="btn-icon zone-del-btn">✕</button>\n    `),
         d.querySelectorAll("input").forEach((t) => {
             t.addEventListener("input", () => validateAllCollisions(e));
         }),
@@ -371,7 +371,7 @@ function addScheduleRow(e = null) {
                     `\n        <input type="checkbox" id="d-${Date.now()}-${t}" class="day-check" value="${e}" ${a.includes(e) ? "checked" : ""}>\n        <label for="d-${Date.now()}-${t}" class="day-label">${e}</label>\n    `,
             )
             .join("");
-    n.innerHTML = `\n        <div style="flex:1">\n            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">\n                <input type="time" class="s-from" value="${e ? e.from : "00:00"}">\n                <span>-</span>\n                <input type="time" class="s-to" value="${e ? e.to : "00:00"}">\n                <button type="button" class="btn-icon schedule-del-btn">✕</button>\n            </div>\n            <div class="day-selector">\n                ${o}\n            </div>\n        </div>\n    `;
+    n.innerHTML = `\n        <div style="flex:1">\n            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">\n                <input type="time" class="s-from" value="${e ? escapeHtml(e.from) : "00:00"}">\n                <span>-</span>\n                <input type="time" class="s-to" value="${e ? escapeHtml(e.to) : "00:00"}">\n                <button type="button" class="btn-icon schedule-del-btn">✕</button>\n            </div>\n            <div class="day-selector">\n                ${o}\n            </div>\n        </div>\n    `;
     const l = Date.now() + Math.random().toString().slice(2, 5);
     (n.querySelectorAll('input[type="checkbox"]').forEach((e, t) => {
         const n = `cb-${l}-${t}`;
@@ -422,7 +422,7 @@ export function renderDeviceList(e = [], t = null) {
                     let n = `${e.from} - ${e.to}`;
                     return (
                         "00:00" === e.from && "00:00" === e.to && (n = "Cała doba"),
-                        `<div class="sch-item">${t}: ${n}</div>`
+                        `<div class="sch-item">${escapeHtml(t)}: ${escapeHtml(n)}</div>`
                     );
                 })
                 .join(""),
@@ -452,7 +452,7 @@ export function renderDeviceList(e = [], t = null) {
                 ${finRows}
             </div>
         `;
-        ((m.innerHTML = `\n            <div class="dev-info">\n                <h4>${escapeHtml(e.name)}</h4>\n                <div class="dev-meta">${e.power}W x ${e.qty} szt | ${e.schedule.length} harmonogramów</div>\n                <div class="dev-schedule-list" style="margin-top: 6px;">\n                    ${r}\n                </div>\n            </div>\n\n            ${u}\n\n            <div class="dev-actions non-printable">\n                <button class="btn btn-sm btn-secondary edit-btn">Edytuj</button>\n                <button class="btn btn-sm btn-danger del-btn">Usuń</button>\n            </div>\n        `),
+        ((m.innerHTML = `\n            <div class="dev-info">\n                <h4>${escapeHtml(e.name)}</h4>\n                <div class="dev-meta">${Number(e.power)}W x ${Number(e.qty)} szt | ${e.schedule.length} harmonogramów</div>\n                <div class="dev-schedule-list" style="margin-top: 6px;">\n                    ${r}\n                </div>\n            </div>\n\n            ${u}\n\n            <div class="dev-actions non-printable">\n                <button class="btn btn-sm btn-secondary edit-btn">Edytuj</button>\n                <button class="btn btn-sm btn-danger del-btn">Usuń</button>\n            </div>\n        `),
             m.querySelector(".edit-btn").addEventListener("click", () => openDeviceModal(e)),
             m.querySelector(".del-btn").addEventListener("click", () => {
                 pendingDeleteId = e.id;

@@ -172,20 +172,13 @@ document.addEventListener("DOMContentLoaded", () => {
             const r = new FileReader();
             ((r.onload = (e) => {
                 try {
-                    const t = JSON.parse(e.target.result);
+                    const t = normalizeImport(JSON.parse(e.target.result));
                     if (t.tariff) {
                         validateTariffConfig(t.tariff);
                         TariffState.save(t.tariff);
                     }
-                    if (t.devices) {
-                        if (!Array.isArray(t.devices))
-                            throw new Error("Pole 'devices' musi być tablicą.");
-                        t.devices.forEach((d) => {
-                            if (!d || !d.name || !Array.isArray(d.schedule))
-                                throw new Error("Nieprawidłowa struktura urządzenia.");
-                        });
+                    if (t.devices)
                         localStorage.setItem(DeviceState.getKey(), JSON.stringify(t.devices));
-                    }
                     (localStorage.removeItem("kwh_active_slot"),
                         alert("Zaimportowano pomyślnie!"),
                         location.reload());
@@ -382,6 +375,70 @@ function collectVariableXData() {
         }),
         t
     );
+}
+// Import accepts only the shape this app writes: every object is rebuilt from its known fields
+// and each value checked (HH:MM times, known day names, finite numbers). A crafted file can't
+// smuggle markup into the page, and a broken one fails with a message instead of half-loading.
+const IMPORT_DAYS = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"];
+const IMPORT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+function importTime(v, where) {
+    if ("string" != typeof v || !IMPORT_TIME.test(v)) throw new Error(`${where}: nieprawidłowa godzina.`);
+    return v;
+}
+function importNumber(v, where, min, max) {
+    const n = "number" == typeof v ? v : "string" == typeof v && "" !== v.trim() ? Number(v) : NaN;
+    if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${where}: nieprawidłowa liczba.`);
+    return n;
+}
+function importZones(list, where) {
+    if (!Array.isArray(list) || list.length > 8) throw new Error(`${where}: nieprawidłowe strefy.`);
+    return list.map((z) => {
+        if (!z || "object" != typeof z) throw new Error(`${where}: nieprawidłowa strefa.`);
+        return { from: importTime(z.from, where), to: importTime(z.to, where), price: importNumber(z.price, where, 0, 1e3) };
+    });
+}
+function normalizeImport(t) {
+    if (!t || "object" != typeof t || Array.isArray(t)) throw new Error("Plik nie zawiera konfiguracji.");
+    const out = {};
+    if (t.tariff) {
+        const s = t.tariff;
+        if (!["fixed", "variable", "variableX"].includes(s.type)) throw new Error("Nieznany typ taryfy.");
+        const tariff = { type: s.type };
+        if (void 0 !== s.price || "fixed" === s.type) tariff.price = importNumber(s.price, "Taryfa stała", 0, 1e3);
+        if (void 0 !== s.zones || "variable" === s.type) tariff.zones = importZones(s.zones, "Taryfa Zmienna");
+        if (void 0 !== s.days || "variableX" === s.type) {
+            if (!s.days || "object" != typeof s.days) throw new Error("Taryfa ZmiennaX: brak dni.");
+            tariff.days = {};
+            IMPORT_DAYS.forEach((d) => {
+                tariff.days[d] = importZones(s.days[d] || [], `Dzień ${d.toUpperCase()}`);
+            });
+        }
+        out.tariff = tariff;
+    }
+    if (t.devices) {
+        if (!Array.isArray(t.devices) || t.devices.length > 500) throw new Error("Pole 'devices' musi być tablicą.");
+        out.devices = t.devices.map((d, i) => {
+            const where = `Urządzenie ${i + 1}`;
+            if (!d || "object" != typeof d || "string" != typeof d.name || "" === d.name.trim() || !Array.isArray(d.schedule) || d.schedule.length > 6)
+                throw new Error(`${where}: nieprawidłowa struktura.`);
+            const id = /^[A-Za-z0-9_-]{1,40}$/.test(String(d.id ?? "")) ? String(d.id) : `${Date.now()}${i}`;
+            return {
+                id: id,
+                name: d.name.trim().slice(0, 120),
+                power: importNumber(d.power, where, 0, 1e6),
+                qty: Math.round(importNumber(d.qty, where, 1, 1e4)),
+                schedule: d.schedule.map((s) => {
+                    if (!s || "object" != typeof s || !Array.isArray(s.days)) throw new Error(`${where}: nieprawidłowy harmonogram.`);
+                    return {
+                        from: importTime(s.from, where),
+                        to: importTime(s.to, where),
+                        days: IMPORT_DAYS.filter((day) => s.days.includes(day)),
+                    };
+                }),
+            };
+        });
+    }
+    return out;
 }
 function validateTariffConfig(e) {
     if ("fixed" !== e.type)
