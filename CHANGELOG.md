@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — (w przygotowaniu)
+## 1.1.0 — 2026-10-21
 
 ### Dane w przeglądarce
 - **Uszkodzone albo stare dane nie blokują już strony.** Wszystkie przyciski są podłączane, zanim
