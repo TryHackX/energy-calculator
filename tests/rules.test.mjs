@@ -133,6 +133,18 @@ test("schedules: valid times, length above 0 h, days, no overlap on a shared day
     assert.deepEqual(sp([{ from: "00:00", to: "00:00", days: [] }]), ["zaznacz dni tygodnia w każdym przedziale godzin"]);
     const r = scheduleProblems([{ from: "08:00", to: "12:00", days: ["pon"] }, { from: "11:00", to: "13:00", days: ["pon"] }, { from: "20:00", to: "21:00", days: ["pon"] }]);
     assert.deepEqual(r.flags.map((f) => f.conflict), [true, true, false]);
+    // which windows hit which (each pair once, with its first shared day and time)
+    assert.deepEqual(r.conflicts, [{ a: 0, b: 1, day: "pon", from: "11:00", to: "12:00" }]);
+    const three = scheduleProblems([
+        { from: "08:00", to: "12:00", days: ["pon", "wt"] },
+        { from: "10:00", to: "14:00", days: ["wt", "śr"] },
+        { from: "22:00", to: "09:00", days: ["wt"] },
+    ]).conflicts;
+    assert.deepEqual(three, [
+        { a: 0, b: 1, day: "wt", from: "10:00", to: "12:00" },
+        { a: 0, b: 2, day: "wt", from: "08:00", to: "09:00" },
+    ]);
+    assert.deepEqual(scheduleProblems([{ from: "08:00", to: "12:00", days: ["pon"] }]).conflicts, []);
 });
 
 test("device form: one message per broken field, a clean device when all is right", () => {

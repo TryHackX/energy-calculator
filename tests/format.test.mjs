@@ -12,6 +12,7 @@ import {
     formatMinutes,
     formatDatePl,
     describeRangeDuration,
+    plural,
     escapeHtml,
 } from "../js/format.js";
 
@@ -80,6 +81,12 @@ test("length of a date range in Polish", () => {
         const [a, b] = k.split("|");
         assert.equal(describeRangeDuration(a, b), want, k);
     }
+});
+
+test("Polish plural forms of a counted noun", () => {
+    const forms = ["przedział", "przedziały", "przedziałów"];
+    const want = { 0: 2, 1: 0, 2: 1, 3: 1, 4: 1, 5: 2, 11: 2, 12: 2, 13: 2, 14: 2, 21: 2, 22: 1, 24: 1, 25: 2, 101: 2, 102: 1, 112: 2, 122: 1 };
+    for (const [n, i] of Object.entries(want)) assert.equal(plural(Number(n), forms), forms[i], n);
 });
 
 test("escapeHtml turns any value into text", () => {

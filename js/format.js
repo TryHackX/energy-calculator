@@ -64,13 +64,18 @@ export function formatDatePl(iso) {
     return d ? `${String(d.d).padStart(2, "0")}.${String(d.m).padStart(2, "0")}.${String(d.y).padStart(4, "0")}` : "";
 }
 
-const plDays = (n) => (n === 1 ? "dzień" : "dni");
-function plYears(n) {
-    if (n === 1) return "rok";
-    const m10 = n % 10,
-        m100 = n % 100;
-    return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "lata" : "lat";
+// Polish plural of a counted noun: plural(1, ["przedział", "przedziały", "przedziałów"]) ->
+// "przedział"; 2–4, 22–24, … -> the second form; 0, 5–21, 25–31, … -> the third.
+export function plural(n, [one, few, many]) {
+    const a = Math.abs(n),
+        m10 = a % 10,
+        m100 = a % 100;
+    if (a === 1) return one;
+    return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
+
+const plDays = (n) => (n === 1 ? "dzień" : "dni");
+const plYears = (n) => plural(n, ["rok", "lata", "lat"]);
 
 // Length of an inclusive date range: "77 dni ≈ 2 mies. 15 dni", "365 dni ≈ 1 rok", "1 dzień".
 export function describeRangeDuration(fromIso, toIso) {

@@ -296,6 +296,8 @@ export function zoneProblems(rows) {
 // ---------------------------------------------------------------------------------------------
 // Device schedules. rows: [{ from, to, days }]. A window needs valid times, a length above 0 h
 // and at least one day; two windows of one device must not overlap on a shared day.
+// conflicts: one entry per pair of overlapping windows, { a, b (row indexes, a < b), day, from, to }
+// with the first shared day and time, so the form can tell each row which other row it hits.
 // ---------------------------------------------------------------------------------------------
 export function scheduleProblems(rows) {
     const flags = rows.map(() => ({ time: false, zero: false, days: false, conflict: false }));
@@ -322,6 +324,7 @@ export function scheduleProblems(rows) {
         for (const d of days) for (const [x, y] of w) perDay[DAYS.indexOf(d)].push({ x, y, i });
     });
     let first = null;
+    const conflicts = [];
     perDay.forEach((list, k) => {
         for (let p = 0; p < list.length; p++)
             for (let q = p + 1; q < list.length; q++) {
@@ -329,11 +332,16 @@ export function scheduleProblems(rows) {
                     b = list[q];
                 if (a.i === b.i || !(a.x < b.y && b.x < a.y)) continue;
                 flags[a.i].conflict = flags[b.i].conflict = true;
-                first = first || { day: DAYS[k], x: Math.max(a.x, b.x), y: Math.min(a.y, b.y) };
+                const c = { day: DAYS[k], x: Math.max(a.x, b.x), y: Math.min(a.y, b.y) };
+                first = first || c;
+                const lo = Math.min(a.i, b.i),
+                    hi = Math.max(a.i, b.i);
+                if (!conflicts.some((o) => o.a === lo && o.b === hi))
+                    conflicts.push({ a: lo, b: hi, day: c.day, from: formatMinutes(c.x), to: formatMinutes(c.y) });
             }
     });
     if (first) add(conflictMsg(first.day, formatMinutes(first.x), formatMinutes(first.y)));
-    return { flags, messages };
+    return { flags, messages, conflicts };
 }
 
 // ---------------------------------------------------------------------------------------------
