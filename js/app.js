@@ -1,506 +1,367 @@
-import { TariffState, DeviceState, PeriodState } from "./state.js";
+import {
+    TariffState,
+    DeviceState,
+    PeriodState,
+    KEYS,
+    repairStoredData,
+    onDataProblem,
+    onStale,
+    ensureFresh,
+    markSeen,
+    commit,
+} from "./state.js";
+import { initStorage, onStorageProblem, isPersistent } from "./storage.js";
 import {
     renderDeviceList,
     renderSummary,
     setupModalHandlers,
-    populateTariffConfig,
     openTariffModal,
-    DEFAULTS,
     validateDeviceForm,
+    collectDeviceForm,
+    tariffDialogValues,
+    showTariffError,
+    showDeviceError,
+    closeAllModals,
 } from "./ui.js";
-import { calculateTotalCost, parseISODate } from "./calculator.js";
-import { initQuickSlots, syncActiveSlot } from "./slots.js";
-function saveTariff() {
-    const e = document.querySelector(".tariff-opt.active"),
-        t = e ? e.dataset.type : "fixed";
-    let r = { type: t };
+import { computeTotals } from "./calculator.js";
+import { initQuickSlots, renderSlotBar, syncActiveSlot } from "./slots.js";
+import { defaultTariff, normalizeImport, checkTariffBlock, checkDeviceForm, checkRange, LIMITS, TARIFF_TYPES, RuleError } from "./rules.js";
+import { formatMoney, formatKwh, formatDatePl, describeRangeDuration, escapeHtml, MONTHS_PL } from "./format.js";
+import { notify } from "./notice.js";
+
+const $ = (id) => document.getElementById(id);
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+
+const STORAGE_BLOCKED =
+    "Pamięć przeglądarki jest niedostępna (np. zablokowane dane witryn). Kalkulator działa, ale zmiany znikną po zamknięciu karty.";
+const STORAGE_FULL =
+    "Nie udało się zapisać zmian w pamięci przeglądarki (brak miejsca lub tryb prywatny). Kalkulator działa dalej, ale zmiany znikną po zamknięciu karty — zachowaj je przez „Eksport JSON”.";
+
+function bulletList(items, max = 8) {
+    const shown = items.slice(0, max).map((m) => `• ${m}`);
+    if (items.length > max) shown.push(`• … i ${items.length - max} więcej`);
+    return shown.join("\n");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start: every control is wired before any stored data is read, so a broken value can never
+// leave dead buttons (including "Przywróć Domyślne"). Then the data is checked and drawn once.
+// ---------------------------------------------------------------------------------------------
+document.addEventListener("DOMContentLoaded", start);
+
+function start() {
+    onStorageProblem((kind) => notify(kind === "unavailable" ? STORAGE_BLOCKED : STORAGE_FULL, { kind: "error" }));
+    onDataProblem((list) => notify(`Część danych zapisanych w innej karcie była nieprawidłowa i została pominięta:\n${bulletList(list)}`));
+    onStale(() => refreshFromStorage(true));
+    initStorage();
+    wireControls();
     try {
-        if ("fixed" === t) {
-            const e = parseFloat(document.getElementById("fixed-price").value);
-            if (isNaN(e) || e < 0) throw new Error("Podaj poprawną cenę.");
-            r.price = e;
-        } else if ("variable" === t) {
-            const e = document.querySelectorAll(".variable-zone-row");
-            if (0 === e.length) throw new Error("Dodaj przynajmniej jedną strefę.");
-            r.zones = Array.from(e).map((e) => ({
-                from: e.querySelector(".z-from").value,
-                to: e.querySelector(".z-to").value,
-                price: parseFloat(e.querySelector(".z-price").value),
-            }));
-        } else "variableX" === t && (r.days = collectVariableXData());
-        (validateTariffConfig(r),
-            TariffState.save(r),
-            document.getElementById("modal-container").classList.add("hidden"),
-            document.getElementById("tariff-modal").classList.add("hidden"),
-            (document.querySelector(".modal-backdrop").style.pointerEvents = "auto"));
-        const e = document.getElementById("modal-error-box");
-        (e && (e.style.display = "none"), updateDashboard());
-    } catch (e) {
-        showModalError(e.message);
-    }
-}
-function showModalError(e) {
-    const t = document.getElementById("tariff-config-area");
-    let r = document.getElementById("modal-error-box");
-    if (!r) {
-        ((r = document.createElement("div")),
-            (r.id = "modal-error-box"),
-            (r.style.color = "#f44336"),
-            (r.style.marginTop = "10px"),
-            (r.style.padding = "10px"),
-            (r.style.border = "1px solid #f44336"),
-            (r.style.borderRadius = "4px"),
-            (r.style.backgroundColor = "rgba(244, 67, 54, 0.1)"));
-        ((t.parentElement.querySelector(".modal-footer") || t.parentElement).appendChild(r),
-            t.insertAdjacentElement("afterend", r));
-    }
-    ((r.textContent = e), (r.style.display = "block"), setTimeout(() => {}, 5e3));
-}
-function saveDevice() {
-    const e = document.getElementById("dev-name").value,
-        t = parseFloat(document.getElementById("dev-power").value),
-        r = parseInt(document.getElementById("dev-qty").value);
-    if (!validateDeviceForm()) return;
-    const a = document.querySelectorAll(".schedule-row"),
-        n = Array.from(a).map((e) => {
-            const t = Array.from(e.querySelectorAll('input[type="checkbox"]:checked')).map(
-                (e) => e.value,
+        const repaired = repairStoredData();
+        if (repaired.length)
+            notify(
+                `Część zapisanych danych (np. z wcześniejszej wersji kalkulatora) wymagała poprawek:\n${bulletList(repaired)}` +
+                    (isPersistent() ? `\nKopię pierwotnych danych zachowano w pamięci przeglądarki (klucz ${KEYS.backup}).` : ""),
             );
-            return {
-                from: e.querySelector(".s-from").value,
-                to: e.querySelector(".s-to").value,
-                days: t,
-            };
-        }),
-        o = {
-            id: document.getElementById("save-device-btn").dataset.editId || Date.now().toString(),
-            name: e,
-            power: t,
-            qty: r,
-            schedule: n,
-        };
-    (DeviceState.save(o),
-        document.getElementById("modal-container").classList.add("hidden"),
-        document.getElementById("device-modal").classList.add("hidden"),
-        updateDashboard());
-}
-document.addEventListener("DOMContentLoaded", () => {
-    if (TariffState.isConfigured())
-        (updateDashboard(),
-            setTimeout(() => document.dispatchEvent(new CustomEvent("kwh-update")), 100));
-    else {
-        const e = {
-            type: "fixed",
-            price: 1.18,
-            zones: DEFAULTS.varZones,
-            days: {
-                pon: DEFAULTS.varX_Work,
-                wt: DEFAULTS.varX_Work,
-                śr: DEFAULTS.varX_Work,
-                czw: DEFAULTS.varX_Work,
-                pt: DEFAULTS.varX_Work,
-                sob: DEFAULTS.varX_Weekend,
-                nd: DEFAULTS.varX_Weekend,
-            },
-        };
-        (TariffState.save(e),
-            document.getElementById("modal-container").classList.remove("hidden"),
-            document.getElementById("tariff-modal").classList.remove("hidden"),
-            openTariffModal(e),
-            (document.querySelector(".modal-backdrop").style.pointerEvents = "none"),
-            updateDashboard());
+        if (!TariffState.isConfigured()) firstRun();
+        renderAll();
+    } catch (e) {
+        console.error(e);
+        notify("Nie udało się wyświetlić zapisanych danych. Użyj „Przywróć Domyślne”, aby zacząć od nowa.", { kind: "error" });
     }
-    (setupModalHandlers(),
-        initQuickSlots(),
-        document.addEventListener("kwh-update", updateDashboard),
-        document.getElementById("save-tariff-btn").addEventListener("click", saveTariff),
-        document.getElementById("save-device-btn").addEventListener("click", saveDevice),
-        setupDateModal(),
-        renderDeviceList(),
-        renderSummary(),
-        document.getElementById("reset-all-btn").addEventListener("click", () => {
-            (document.getElementById("modal-container").classList.remove("hidden"),
-                document.getElementById("reset-modal").classList.remove("hidden"));
-        }),
-        document.getElementById("cancel-reset-btn").addEventListener("click", () => {
-            (document.getElementById("modal-container").classList.add("hidden"),
-                document.getElementById("reset-modal").classList.add("hidden"));
-        }),
-        document.getElementById("confirm-reset-btn").addEventListener("click", () => {
-            const e = {
-                type: "fixed",
-                price: 1.18,
-                zones: DEFAULTS.varZones,
-                days: {
-                    pon: DEFAULTS.varX_Work,
-                    wt: DEFAULTS.varX_Work,
-                    śr: DEFAULTS.varX_Work,
-                    czw: DEFAULTS.varX_Work,
-                    pt: DEFAULTS.varX_Work,
-                    sob: DEFAULTS.varX_Weekend,
-                    nd: DEFAULTS.varX_Weekend,
-                },
-            };
-            const savedSlots = localStorage.getItem("kwh_slots");
-            localStorage.clear();
-            savedSlots && localStorage.setItem("kwh_slots", savedSlots);
-            (TariffState.save(e), location.reload());
-        }),
-        document.getElementById("edit-tariff-btn").addEventListener("click", () => {
-            const e = TariffState.get();
-            openTariffModal(e);
-        }),
-        document.getElementById("print-btn").addEventListener("click", () => {
-            window.print();
-        }),
-        document.getElementById("export-btn").addEventListener("click", () => {
-            const e = { tariff: TariffState.get(), devices: DeviceState.getAll() },
-                t = new Blob([JSON.stringify(e, null, 2)], { type: "application/json" }),
-                r = URL.createObjectURL(t),
-                a = document.createElement("a");
-            ((a.href = r),
-                (a.download = `kwh-config-${new Date().toISOString().slice(0, 10)}.json`),
-                a.click(),
-                URL.revokeObjectURL(r));
-        }),
-        document.getElementById("import-btn-trigger").addEventListener("click", () => {
-            document.getElementById("import-file").click();
-        }),
-        document.getElementById("import-file").addEventListener("change", (e) => {
-            const t = e.target.files[0];
-            if (!t) return;
-            const r = new FileReader();
-            ((r.onload = (e) => {
-                try {
-                    const t = normalizeImport(JSON.parse(e.target.result));
-                    if (t.tariff) {
-                        validateTariffConfig(t.tariff);
-                        TariffState.save(t.tariff);
-                    }
-                    if (t.devices)
-                        localStorage.setItem(DeviceState.getKey(), JSON.stringify(t.devices));
-                    (localStorage.removeItem("kwh_active_slot"),
-                        alert("Zaimportowano pomyślnie!"),
-                        location.reload());
-                } catch (e) {
-                    alert("Błąd importu: " + e.message);
-                }
-            }),
-                r.readAsText(t));
-        }));
-});
-// The selected period lives in PeriodState (localStorage) and is snapshotted
-// into quick-save profiles, so each profile keeps its own period. slots.js can
-// change it behind our back — re-read it on every dashboard refresh.
-function setPeriod(ctx) {
-    currentDateContext = ctx;
-    PeriodState.set(ctx);
+    window.addEventListener("storage", onStorageEvent);
 }
-let currentDateContext = PeriodState.get();
-export function updateDashboard() {
+
+function firstRun() {
+    const t = defaultTariff();
+    TariffState.save(t);
+    openTariffModal(t);
+    document.querySelector(".modal-backdrop").style.pointerEvents = "none";
+}
+
+function wireControls() {
+    setupModalHandlers();
+    initQuickSlots();
+    setupDateModal();
+    document.addEventListener("kwh-update", () => updateDashboard());
+    $("save-tariff-btn").addEventListener("click", saveTariff);
+    $("save-device-btn").addEventListener("click", saveDevice);
+    $("reset-all-btn").addEventListener("click", () => {
+        $("modal-container").classList.remove("hidden");
+        $("reset-modal").classList.remove("hidden");
+    });
+    $("cancel-reset-btn").addEventListener("click", () => closeAllModals());
+    $("confirm-reset-btn").addEventListener("click", resetAll);
+    $("edit-tariff-btn").addEventListener("click", () => openTariffModal(TariffState.get() || defaultTariff()));
+    $("print-btn").addEventListener("click", () => window.print());
+    $("export-btn").addEventListener("click", exportConfig);
+    $("import-btn-trigger").addEventListener("click", () => $("import-file").click());
+    $("import-file").addEventListener("change", importFile);
+}
+
+// Another tab changed the data: close dialogs filled with the old data and draw the new state.
+function onStorageEvent(e) {
+    if (!isPersistent() || (e.key !== null && !String(e.key).startsWith("kwh_"))) return;
+    refreshFromStorage(false);
+}
+
+function refreshFromStorage(refused) {
+    const hadDialog = closeAllModals();
+    renderAll({ sync: false });
+    if (refused) notify("Dane zmieniono w innej karcie. Widok odświeżono — wprowadź zmianę jeszcze raz.");
+    else if (hadDialog) notify("Dane zmieniono w innej karcie — otwarte okno zamknięto, a widok odświeżono.");
+}
+
+function renderAll({ sync = true } = {}) {
+    updateDashboard({ sync });
+    renderSlotBar();
+    markSeen();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dashboard
+// ---------------------------------------------------------------------------------------------
+let currentDateContext = null;
+
+export function updateDashboard({ sync = true } = {}) {
     currentDateContext = PeriodState.get();
-    const e = DeviceState.getAll();
-    TariffState.get();
-    renderDeviceList(e, currentDateContext);
-    const t = calculateTotalCost(currentDateContext);
-    renderSummary(t);
-    const r = document.getElementById("current-period-label"),
-        modeLabel = document.getElementById("period-mode-label"),
-        isRange = currentDateContext && "range" === currentDateContext.type;
-    modeLabel && (modeLabel.textContent = isRange ? "Okres" : "Miesięcznie");
-    const avgEl = document.getElementById("period-avg");
-    if (avgEl)
-        if (isRange) {
-            const start = parseISODate(currentDateContext.from),
-                end = parseISODate(currentDateContext.to);
-            avgEl.innerHTML = `${describeRangeDuration(start, end)} • śr. miesięcznie: <strong class="nowrap">${(30 * t.dayCost).toFixed(2)} zł</strong> <span class="nowrap">(${(30 * t.dayKw).toFixed(2)} kWh)</span>`;
-            avgEl.classList.remove("hidden");
-        } else avgEl.classList.add("hidden");
-    if (r)
-        if (isRange) {
-            const start = parseISODate(currentDateContext.from),
-                end = parseISODate(currentDateContext.to);
-            r.textContent = `(${formatDatePl(start)} – ${formatDatePl(end)})`;
-        } else if (currentDateContext) {
-            const e = [
-                "Styczeń",
-                "Luty",
-                "Marzec",
-                "Kwiecień",
-                "Maj",
-                "Czerwiec",
-                "Lipiec",
-                "Sierpień",
-                "Wrzesień",
-                "Październik",
-                "Listopad",
-                "Grudzień",
-            ];
-            r.textContent = `(${e[currentDateContext.month]} ${currentDateContext.year})`;
-        } else r.textContent = "(30 dni)";
-    syncActiveSlot();
+    const devices = DeviceState.getAll(),
+        totals = computeTotals(TariffState.get(), devices, currentDateContext);
+    renderDeviceList(devices, totals.devices, currentDateContext);
+    renderSummary(totals);
+    renderPeriodLabels(totals);
+    if (sync) syncActiveSlot();
+    markSeen();
 }
-function formatDatePl(d) {
-    return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+
+function renderPeriodLabels(totals) {
+    const ctx = currentDateContext,
+        isRange = !!ctx && ctx.type === "range";
+    $("period-mode-label").textContent = isRange ? "Okres" : "Miesięcznie";
+    const avg = $("period-avg");
+    if (isRange) {
+        // the average month of a custom range is a 30-day month, like the standard period
+        avg.innerHTML = `${escapeHtml(describeRangeDuration(ctx.from, ctx.to))} • śr. miesięcznie (30 dni): <strong class="nowrap">${escapeHtml(formatMoney(30 * totals.dayCost))}</strong> <span class="nowrap">(${escapeHtml(formatKwh(30 * totals.dayKw))})</span>`;
+        avg.classList.remove("hidden");
+    } else avg.classList.add("hidden");
+    $("current-period-label").textContent = isRange
+        ? `(${formatDatePl(ctx.from)} – ${formatDatePl(ctx.to)})`
+        : ctx
+          ? `(${MONTHS_PL[ctx.month]} ${ctx.year})`
+          : "(30 dni)";
+    const year = $("year-label");
+    if (year) year.textContent = `(${totals.year})`;
 }
-function addMonthsClamped(date, n) {
-    const d = new Date(date.getFullYear(), date.getMonth() + n, 1),
-        lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(date.getDate(), lastDay));
-    return d;
+
+// ---------------------------------------------------------------------------------------------
+// Tariff and device dialogs
+// ---------------------------------------------------------------------------------------------
+function saveTariff() {
+    if (!ensureFresh()) return;
+    const { type, blocks } = tariffDialogValues();
+    const active = checkTariffBlock(type, blocks[type] || {});
+    if (active.message) return void showTariffError(active.message, active.day);
+    // the other types keep their values (typed in this dialog or saved before) when they are valid
+    const saved = TariffState.get() || {},
+        tariff = { type, ...active.block };
+    for (const t of TARIFF_TYPES) {
+        if (t === type) continue;
+        const typed = blocks[t] ? checkTariffBlock(t, blocks[t]) : null;
+        const keep = typed && typed.block ? typed : checkTariffBlock(t, saved);
+        if (keep.block) Object.assign(tariff, keep.block);
+    }
+    try {
+        TariffState.save(tariff);
+    } catch (e) {
+        return void showTariffError(e instanceof RuleError ? e.message : "Nie udało się zapisać taryfy.", e.day);
+    }
+    closeAllModals();
+    document.querySelector(".modal-backdrop").style.pointerEvents = "auto";
+    updateDashboard();
 }
-function plDays(n) {
-    return 1 === n ? "dzień" : "dni";
+
+function newDeviceId(list) {
+    let id = Date.now();
+    while (list.some((d) => d.id === String(id))) id++;
+    return String(id);
 }
-function plYears(n) {
-    if (1 === n) return "rok";
-    const m10 = n % 10,
-        m100 = n % 100;
-    return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "lata" : "lat";
+
+function saveDevice() {
+    if (!validateDeviceForm()) return;
+    if (!ensureFresh()) return;
+    const { device } = checkDeviceForm(collectDeviceForm());
+    if (!device) return;
+    const list = DeviceState.getAll(),
+        editId = $("save-device-btn").dataset.editId;
+    if (!list.some((d) => d.id === editId) && list.length >= LIMITS.devicesMax)
+        return void showDeviceError(`Można dodać najwyżej ${LIMITS.devicesMax} urządzeń.`);
+    try {
+        DeviceState.save({ id: editId || newDeviceId(list), ...device });
+    } catch (e) {
+        return void showDeviceError(e instanceof RuleError ? e.message : "Nie udało się zapisać urządzenia.");
+    }
+    closeAllModals();
+    updateDashboard();
 }
-function describeRangeDuration(start, end) {
-    const MS_DAY = 864e5,
-        totalDays = Math.round((end - start) / MS_DAY) + 1,
-        endExclusive = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1);
-    let months = 0;
-    for (; addMonthsClamped(start, months + 1) <= endExclusive;) months++;
-    const restDays = Math.round((endExclusive - addMonthsClamped(start, months)) / MS_DAY),
-        years = Math.floor(months / 12),
-        restMonths = months % 12,
-        parts = [];
-    years > 0 && parts.push(`${years} ${plYears(years)}`);
-    restMonths > 0 && parts.push(`${restMonths} mies.`);
-    restDays > 0 && parts.push(`${restDays} ${plDays(restDays)}`);
-    let text = `${totalDays} ${plDays(totalDays)}`;
-    return (months > 0 && parts.length > 0 && (text += ` ≈ ${parts.join(" ")}`), text);
-}
+
+// ---------------------------------------------------------------------------------------------
+// Period dialog: a month of LIMITS.yearMin..yearMax, a custom range in those years, or 30 days.
+// ---------------------------------------------------------------------------------------------
+const clampYear = (y) => Math.min(LIMITS.yearMax, Math.max(LIMITS.yearMin, y));
+
 function setupDateModal() {
-    const e = document.getElementById("date-trigger-btn"),
-        t = document.getElementById("date-modal"),
-        r = document.getElementById("date-modal-close"),
-        a =
-            (document.getElementById("modal-container"),
-            document.getElementById("modal-container"));
-    t && a && t.parentNode !== a && a.appendChild(t);
-    let n = new Date().getFullYear();
-    function o() {
-        const e = document.getElementById("calendar-view");
-        let t = `\n            <div class="year-selector">\n                <button class="year-btn" id="prev-year">❮</button>\n                <div id="cal-year-display">${n}</div>\n                <button class="year-btn" id="next-year">❯</button>\n            </div>\n            <div class="month-grid">\n        `;
-        ([
-            "Styczeń",
-            "Luty",
-            "Marzec",
-            "Kwiecień",
-            "Maj",
-            "Czerwiec",
-            "Lipiec",
-            "Sierpień",
-            "Wrzesień",
-            "Październik",
-            "Listopad",
-            "Grudzień",
-        ].forEach((e, r) => {
-            const a =
-                currentDateContext &&
-                currentDateContext.year === n &&
-                currentDateContext.month === r;
-            t += `<div class="month-btn ${a ? "selected" : ""}" data-m="${r}">${e}</div>`;
-        }),
-            (t += "</div>"),
-            (e.innerHTML = t),
-            (e.querySelector("#prev-year").onclick = () => {
-                (n--, o());
-            }),
-            (e.querySelector("#next-year").onclick = () => {
-                (n++, o());
-            }),
-            e.querySelectorAll(".month-btn").forEach((e) => {
-                e.onclick = (e) => {
-                    const t = parseInt(e.target.dataset.m);
-                    (setPeriod({ year: n, month: t }), d(), updateDashboard());
-                };
-            }));
-    }
-    function d() {
-        (a.classList.add("hidden"), t.classList.add("hidden"));
-    }
-    const rangeFrom = document.getElementById("range-from"),
-        rangeTo = document.getElementById("range-to"),
-        applyRangeBtn = document.getElementById("apply-range-btn");
-    applyRangeBtn &&
-        (applyRangeBtn.onclick = () => {
-            let from = rangeFrom.value,
-                to = rangeTo.value;
-            (rangeFrom.classList.remove("input-error"), rangeTo.classList.remove("input-error"));
-            if (
-                (!from && rangeFrom.classList.add("input-error"),
-                !to && rangeTo.classList.add("input-error"),
-                !from || !to)
-            )
-                return;
-            from > to && ([from, to] = [to, from]);
-            (setPeriod({ type: "range", from: from, to: to }), d(), updateDashboard());
+    const trigger = $("date-trigger-btn"),
+        modal = $("date-modal"),
+        container = $("modal-container"),
+        rangeFrom = $("range-from"),
+        rangeTo = $("range-to"),
+        rangeError = $("range-error");
+    if (modal.parentNode !== container) container.appendChild(modal);
+    let year = clampYear(new Date().getFullYear());
+
+    function renderCalendar() {
+        const view = $("calendar-view"),
+            ctx = currentDateContext;
+        let html = `
+            <div class="year-selector">
+                <button class="year-btn" id="prev-year" ${year <= LIMITS.yearMin ? "disabled" : ""}>❮</button>
+                <div id="cal-year-display">${year}</div>
+                <button class="year-btn" id="next-year" ${year >= LIMITS.yearMax ? "disabled" : ""}>❯</button>
+            </div>
+            <div class="month-grid">`;
+        MONTHS_PL.forEach((name, m) => {
+            const selected = ctx && ctx.year === year && ctx.month === m;
+            html += `<div class="month-btn ${selected ? "selected" : ""}" data-m="${m}">${name}</div>`;
         });
-    (e &&
-        (e.onclick = function () {
-            (a.classList.remove("hidden"), t.classList.remove("hidden"));
-            if (currentDateContext && "range" === currentDateContext.type) {
-                n = parseISODate(currentDateContext.from).getFullYear();
-                rangeFrom && (rangeFrom.value = currentDateContext.from);
-                rangeTo && (rangeTo.value = currentDateContext.to);
-            } else n = currentDateContext ? currentDateContext.year : new Date().getFullYear();
-            o();
-        }),
-        r && (r.onclick = d),
-        (document.getElementById("set-standard-btn").onclick = () => {
-            (setPeriod(null), d(), updateDashboard());
-        }),
-        a.addEventListener("mousedown", (e) => {
-            e.target === a && (t.classList.contains("hidden") || d());
-        }));
-}
-function collectVariableXData() {
-    const e = document.querySelectorAll(".varx-day-group"),
-        t = {};
-    return (
-        e.forEach((e) => {
-            const r = e.dataset.day;
-            if ("bulk" === r) return;
-            const a = Array.from(e.querySelectorAll(".variable-zone-row")).map((e) => ({
-                from: e.querySelector(".z-from").value,
-                to: e.querySelector(".z-to").value,
-                price: parseFloat(e.querySelector(".z-price").value),
-            }));
-            t[r] = a;
-        }),
-        t
-    );
-}
-// Import accepts only the shape this app writes: every object is rebuilt from its known fields
-// and each value checked (HH:MM times, known day names, finite numbers). A crafted file can't
-// smuggle markup into the page, and a broken one fails with a message instead of half-loading.
-const IMPORT_DAYS = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"];
-const IMPORT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-function importTime(v, where) {
-    if ("string" != typeof v || !IMPORT_TIME.test(v)) throw new Error(`${where}: nieprawidłowa godzina.`);
-    return v;
-}
-function importNumber(v, where, min, max) {
-    const n = "number" == typeof v ? v : "string" == typeof v && "" !== v.trim() ? Number(v) : NaN;
-    if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${where}: nieprawidłowa liczba.`);
-    return n;
-}
-function importZones(list, where) {
-    if (!Array.isArray(list) || list.length > 8) throw new Error(`${where}: nieprawidłowe strefy.`);
-    return list.map((z) => {
-        if (!z || "object" != typeof z) throw new Error(`${where}: nieprawidłowa strefa.`);
-        return { from: importTime(z.from, where), to: importTime(z.to, where), price: importNumber(z.price, where, 0, 1e3) };
-    });
-}
-function normalizeImport(t) {
-    if (!t || "object" != typeof t || Array.isArray(t)) throw new Error("Plik nie zawiera konfiguracji.");
-    const out = {};
-    if (t.tariff) {
-        const s = t.tariff;
-        if (!["fixed", "variable", "variableX"].includes(s.type)) throw new Error("Nieznany typ taryfy.");
-        const tariff = { type: s.type };
-        if (void 0 !== s.price || "fixed" === s.type) tariff.price = importNumber(s.price, "Taryfa stała", 0, 1e3);
-        if (void 0 !== s.zones || "variable" === s.type) tariff.zones = importZones(s.zones, "Taryfa Zmienna");
-        if (void 0 !== s.days || "variableX" === s.type) {
-            if (!s.days || "object" != typeof s.days) throw new Error("Taryfa ZmiennaX: brak dni.");
-            tariff.days = {};
-            IMPORT_DAYS.forEach((d) => {
-                tariff.days[d] = importZones(s.days[d] || [], `Dzień ${d.toUpperCase()}`);
-            });
+        view.innerHTML = html + "</div>";
+        view.querySelector("#prev-year").onclick = () => {
+            year = clampYear(year - 1);
+            renderCalendar();
+        };
+        view.querySelector("#next-year").onclick = () => {
+            year = clampYear(year + 1);
+            renderCalendar();
+        };
+        view.querySelectorAll(".month-btn").forEach((b) => {
+            b.onclick = () => choose({ year, month: Number(b.dataset.m) });
+        });
+    }
+    function close() {
+        container.classList.add("hidden");
+        modal.classList.add("hidden");
+    }
+    function showRangeError(msg, fields = { from: false, to: false }) {
+        rangeFrom.classList.toggle("input-error", !!fields.from);
+        rangeTo.classList.toggle("input-error", !!fields.to);
+        rangeError.textContent = msg;
+        rangeError.classList.toggle("hidden", !msg);
+    }
+    function choose(period) {
+        if (!ensureFresh()) return;
+        try {
+            PeriodState.set(period);
+        } catch (e) {
+            return void showRangeError(e.message);
         }
-        out.tariff = tariff;
+        close();
+        updateDashboard();
     }
-    if (t.devices) {
-        if (!Array.isArray(t.devices) || t.devices.length > 500) throw new Error("Pole 'devices' musi być tablicą.");
-        out.devices = t.devices.map((d, i) => {
-            const where = `Urządzenie ${i + 1}`;
-            if (!d || "object" != typeof d || "string" != typeof d.name || "" === d.name.trim() || !Array.isArray(d.schedule) || d.schedule.length > 6)
-                throw new Error(`${where}: nieprawidłowa struktura.`);
-            const id = /^[A-Za-z0-9_-]{1,40}$/.test(String(d.id ?? "")) ? String(d.id) : `${Date.now()}${i}`;
-            return {
-                id: id,
-                name: d.name.trim().slice(0, 120),
-                power: importNumber(d.power, where, 0, 1e6),
-                qty: Math.round(importNumber(d.qty, where, 1, 1e4)),
-                schedule: d.schedule.map((s) => {
-                    if (!s || "object" != typeof s || !Array.isArray(s.days)) throw new Error(`${where}: nieprawidłowy harmonogram.`);
-                    return {
-                        from: importTime(s.from, where),
-                        to: importTime(s.to, where),
-                        days: IMPORT_DAYS.filter((day) => s.days.includes(day)),
-                    };
-                }),
-            };
-        });
-    }
-    return out;
-}
-function validateTariffConfig(e) {
-    if ("fixed" !== e.type)
-        if ("variable" !== e.type) {
-            if ("variableX" === e.type) {
-                ["pon", "wt", "śr", "czw", "pt", "sob", "nd"].forEach((t) => {
-                    const r = e.days[t];
-                    if (!r || 0 === r.length)
-                        throw new Error(`Dzień ${t.toUpperCase()}: Brak stref.`);
-                    validateZonesCoverage(r, `Dzień ${t.toUpperCase()}`);
-                });
-            }
-        } else validateZonesCoverage(e.zones, "Taryfa Zmienna");
-    else if (void 0 === e.price || null === e.price || isNaN(e.price) || "" === e.price)
-        throw new Error("Podaj cenę dla taryfy stałej.");
-}
-function validateZonesCoverage(e, t) {
-    if (!e || 0 === e.length) throw new Error(`${t}: Brak zdefiniowanych stref.`);
-    e.forEach((e) => {
-        if (!e.from || !e.to) throw new Error(`${t}: Niekompletne godziny.`);
-        if (void 0 === e.price || null === e.price || isNaN(e.price) || "" === e.price)
-            throw new Error(`${t}: Brak ceny w jednej ze stref.`);
+    $("apply-range-btn").onclick = () => {
+        const r = checkRange(rangeFrom.value, rangeTo.value);
+        if (r.error) return void showRangeError(r.error.charAt(0).toUpperCase() + r.error.slice(1) + ".", r.fields);
+        showRangeError("");
+        choose(r.period);
+    };
+    trigger.onclick = () => {
+        const ctx = currentDateContext;
+        container.classList.remove("hidden");
+        modal.classList.remove("hidden");
+        showRangeError("");
+        if (ctx && ctx.type === "range") {
+            year = Number(ctx.from.slice(0, 4));
+            rangeFrom.value = ctx.from;
+            rangeTo.value = ctx.to;
+        } else year = ctx ? ctx.year : clampYear(new Date().getFullYear());
+        renderCalendar();
+    };
+    $("date-modal-close").onclick = close;
+    $("set-standard-btn").onclick = () => choose(null);
+    container.addEventListener("mousedown", (e) => {
+        if (e.target === container && !modal.classList.contains("hidden")) close();
     });
-    let r = [];
-    if (
-        (e.forEach((e) => {
-            const t = parseTime(e.from),
-                a = parseTime(e.to);
-            let n = 0 === a ? 1440 : a;
-            t < n
-                ? r.push({ start: t, end: n })
-                : t > n
-                  ? (r.push({ start: t, end: 1440 }), r.push({ start: 0, end: n }))
-                  : 0 === t && 0 === a && r.push({ start: 0, end: 1440 });
-        }),
-        r.sort((e, t) => e.start - t.start),
-        0 === r.length)
-    )
-        throw new Error(`${t}: Brak poprawnych zakresów.`);
-    if (0 !== r[0].start) throw new Error(`${t}: Strefy nie pokrywają początku doby (00:00).`);
-    let a = r[0].end,
-        n = [];
-    const overlaps = [];
-    for (let e = 1; e < r.length; e++) {
-        const t = r[e];
-        (t.start > a && n.push(`${formatTime(a)} - ${formatTime(t.start)}`),
-            t.start < a &&
-                overlaps.push(`${formatTime(t.start)} - ${formatTime(Math.min(t.end, a))}`),
-            t.end > a && (a = t.end));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Export / import / reset
+// ---------------------------------------------------------------------------------------------
+function localDate() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function exportConfig() {
+    const data = { tariff: TariffState.get(), devices: DeviceState.getAll(), period: PeriodState.get() },
+        url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })),
+        a = document.createElement("a");
+    a.href = url;
+    a.download = `kwh-config-${localDate()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function importFile(ev) {
+    const input = ev.target,
+        file = input.files && input.files[0];
+    if (!file) return;
+    input.value = ""; // so that choosing the same file again (e.g. after fixing it) fires "change"
+    if (typeof file.size === "number" && file.size > MAX_IMPORT_BYTES)
+        return void alert("Błąd importu: plik jest za duży (najwyżej 5 MB).");
+    const reader = new FileReader();
+    reader.onload = () => importConfig(String(reader.result ?? ""));
+    reader.onerror = () => alert("Błąd importu: nie udało się odczytać pliku.");
+    reader.readAsText(file);
+}
+
+// Checks the whole file first; storage is changed only if everything is valid, in one write.
+function importConfig(text) {
+    let data, r;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        return void alert("Błąd importu: to nie jest poprawny plik JSON.");
     }
-    if (overlaps.length > 0)
-        throw new Error(`${t}: Strefy nakładają się (${overlaps.join(", ")}).`);
-    if ((a < 1440 && n.push(`${formatTime(a)} - 00:00`), n.length > 0))
-        throw new Error(`${t}: Luka w pokryciu (${n.join(", ")}).`);
+    try {
+        r = normalizeImport(data);
+    } catch (e) {
+        return void alert("Błąd importu: " + (e instanceof RuleError ? e.message : "nieprawidłowy plik."));
+    }
+    const entries = [];
+    if (r.tariff) entries.push([KEYS.tariff, JSON.stringify(r.tariff)]);
+    if (r.devices) entries.push([KEYS.devices, JSON.stringify(r.devices)]);
+    if (r.hasPeriod) entries.push([KEYS.period, r.period ? JSON.stringify(r.period) : null]);
+    entries.push([KEYS.active, null]); // the file does not overwrite a saved profile
+    const saved = commit(entries);
+    closeAllModals();
+    renderAll();
+    let msg = saved
+        ? "Zaimportowano pomyślnie!"
+        : "Zaimportowano, ale nie udało się zapisać danych w pamięci przeglądarki — znikną po zamknięciu karty (zachowaj plik).";
+    if (!r.tariff) msg += " (taryfa bez zmian)";
+    if (!r.devices) msg += " (urządzenia bez zmian)";
+    if (r.notes.length) msg += `\n\nPoprawiono automatycznie:\n${bulletList(r.notes, 12)}`;
+    alert(msg);
 }
-function parseTime(e) {
-    const [t, r] = e.split(":").map(Number);
-    return 60 * t + r;
-}
-function formatTime(e) {
-    if (e >= 1440) return "00:00";
-    const t = Math.floor(e / 60),
-        r = e % 60;
-    return `${String(t).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+
+// Removes only this calculator's working data (tariff, devices, period, active profile); saved
+// profiles stay, and so does everything other pages keep on the same origin.
+function resetAll() {
+    commit([
+        [KEYS.tariff, JSON.stringify(defaultTariff())],
+        [KEYS.devices, null],
+        [KEYS.period, null],
+        [KEYS.active, null],
+    ]);
+    closeAllModals();
+    renderAll();
 }

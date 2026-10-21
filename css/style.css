@@ -1075,6 +1075,61 @@ input[type="number"] {
 #apply-range-btn {
     margin-top: 10px;
 }
+.range-error {
+    color: #ff7b72;
+    font-size: 0.85rem;
+    margin-top: 8px;
+}
+
+/* ===== Messages at the top of the page (js/notice.js) ===== */
+.notices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.notices:empty {
+    display: none;
+}
+.notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(210, 153, 34, 0.55);
+    background: rgba(210, 153, 34, 0.12);
+    color: var(--text-main);
+    font-size: 0.9rem;
+}
+.notice-error {
+    border-color: rgba(248, 81, 73, 0.55);
+    background: rgba(248, 81, 73, 0.12);
+}
+.notice-text {
+    flex: 1;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.notice-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.9rem;
+    padding: 2px 4px;
+}
+.notice-close:hover {
+    color: var(--text-main);
+}
+
+/* Add buttons at their row limit, year arrows at the year limit */
+.btn:disabled,
+.btn:disabled:hover,
+.year-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+}
 
 @media (max-width: 768px) {
     .header-right {
