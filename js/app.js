@@ -37,12 +37,6 @@ const STORAGE_BLOCKED =
 const STORAGE_FULL =
     "Nie udało się zapisać zmian w pamięci przeglądarki (brak miejsca lub tryb prywatny). Kalkulator działa dalej, ale zmiany znikną po zamknięciu karty — zachowaj je przez „Eksport JSON”.";
 
-function bulletList(items, max = 8) {
-    const shown = items.slice(0, max).map((m) => `• ${m}`);
-    if (items.length > max) shown.push(`• … i ${items.length - max} więcej`);
-    return shown.join("\n");
-}
-
 // ---------------------------------------------------------------------------------------------
 // Start: every control is wired before any stored data is read, so a broken value can never
 // leave dead buttons (including "Przywróć Domyślne"). Then the data is checked and drawn once.
@@ -51,17 +45,17 @@ document.addEventListener("DOMContentLoaded", start);
 
 function start() {
     onStorageProblem((kind) => notify(kind === "unavailable" ? STORAGE_BLOCKED : STORAGE_FULL, { kind: "error" }));
-    onDataProblem((list) => notify(`Część danych zapisanych w innej karcie była nieprawidłowa i została pominięta:\n${bulletList(list)}`));
+    onDataProblem((list) => notify("Część danych zapisanych w innej karcie była nieprawidłowa i została pominięta:", { items: list }));
     onStale(() => refreshFromStorage(true));
     initStorage();
     wireControls();
     try {
         const repaired = repairStoredData();
         if (repaired.length)
-            notify(
-                `Część zapisanych danych (np. z wcześniejszej wersji kalkulatora) wymagała poprawek:\n${bulletList(repaired)}` +
-                    (isPersistent() ? `\nKopię pierwotnych danych zachowano w pamięci przeglądarki (klucz ${KEYS.backup}).` : ""),
-            );
+            notify("Część zapisanych danych (np. z wcześniejszej wersji kalkulatora) wymagała poprawek:", {
+                items: repaired,
+                footer: isPersistent() ? `Kopię pierwotnych danych zachowano w pamięci przeglądarki (klucz ${KEYS.backup}).` : "",
+            });
         if (!TariffState.isConfigured()) firstRun();
         renderAll();
     } catch (e) {
@@ -310,31 +304,35 @@ function exportConfig() {
     setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// The result of an import is one notice at the top of the page (a new import replaces it).
+const importFailed = (msg, items = []) => notify(`Błąd importu: ${msg} Nic nie zmieniono.`, { kind: "error", items, id: "import" });
+
 function importFile(ev) {
     const input = ev.target,
         file = input.files && input.files[0];
     if (!file) return;
     input.value = ""; // so that choosing the same file again (e.g. after fixing it) fires "change"
-    if (typeof file.size === "number" && file.size > MAX_IMPORT_BYTES)
-        return void alert("Błąd importu: plik jest za duży (najwyżej 5 MB).");
+    if (typeof file.size === "number" && file.size > MAX_IMPORT_BYTES) return void importFailed("plik jest za duży (najwyżej 5 MB).");
     const reader = new FileReader();
     reader.onload = () => importConfig(String(reader.result ?? ""));
-    reader.onerror = () => alert("Błąd importu: nie udało się odczytać pliku.");
+    reader.onerror = () => importFailed("nie udało się odczytać pliku.");
     reader.readAsText(file);
 }
 
-// Checks the whole file first; storage is changed only if everything is valid, in one write.
+// The file is read like stored data (js/rules.js): broken parts are repaired or left out and
+// listed; what is usable is written in one step. A missing or unusable part leaves the current
+// one in place. Only a file that is not a calculator export, or has nothing usable, is refused.
 function importConfig(text) {
     let data, r;
     try {
         data = JSON.parse(text);
     } catch {
-        return void alert("Błąd importu: to nie jest poprawny plik JSON.");
+        return void importFailed("to nie jest poprawny plik JSON.");
     }
     try {
         r = normalizeImport(data);
     } catch (e) {
-        return void alert("Błąd importu: " + (e instanceof RuleError ? e.message : "nieprawidłowy plik."));
+        return void importFailed(e instanceof RuleError ? e.message : "nieprawidłowy plik.", (e && e.problems) || []);
     }
     const entries = [];
     if (r.tariff) entries.push([KEYS.tariff, JSON.stringify(r.tariff)]);
@@ -344,13 +342,14 @@ function importConfig(text) {
     const saved = commit(entries);
     closeAllModals();
     renderAll();
-    let msg = saved
+    const items = [...r.problems, ...r.notes];
+    let head = saved
         ? "Zaimportowano pomyślnie!"
         : "Zaimportowano, ale nie udało się zapisać danych w pamięci przeglądarki — znikną po zamknięciu karty (zachowaj plik).";
-    if (!r.tariff) msg += " (taryfa bez zmian)";
-    if (!r.devices) msg += " (urządzenia bez zmian)";
-    if (r.notes.length) msg += `\n\nPoprawiono automatycznie:\n${bulletList(r.notes, 12)}`;
-    alert(msg);
+    if (!r.tariff) head += " Taryfa bez zmian.";
+    if (!r.devices) head += " Urządzenia bez zmian.";
+    if (items.length) head += " Część danych z pliku wymagała poprawek:";
+    notify(head, { kind: items.length || !saved ? "warn" : "info", items, id: "import" });
 }
 
 // Removes only this calculator's working data (tariff, devices, period, active profile); saved

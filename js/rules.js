@@ -4,11 +4,12 @@
 //
 // How each place reacts to a broken rule:
 //   - forms: the value is refused with a message next to the field;
-//   - import: the file is refused with a message naming the device / zone and the allowed range,
-//     nothing is changed; repairs that do not change any result (see "notes") are listed instead;
-//   - stored data (written by an older version or edited by hand): the broken part is left out
-//     (a schedule row, a device, the tariff -> default tariff, the period -> standard 30 days)
-//     and the page says what was left out;
+//   - stored data (written by an older version or edited by hand) and imported files (an export
+//     of any version) are read the same way: what cannot be used is left out (a schedule row, a
+//     device; for stored data the tariff -> default tariff and the period -> standard 30 days,
+//     for a file the current tariff / devices / period stay), harmless oddities are repaired, and
+//     the page lists every change. A file is refused only when it is not a calculator export or
+//     nothing usable is left in it;
 //   - engine: anything that does not pass is not billed (never billed as midnight, never NaN).
 import { parseISODate, dayNumber } from "./calendar.js";
 import { formatMinutes } from "./format.js";
@@ -78,6 +79,7 @@ export const MSG = Object.freeze({
     zonesMax: `maksymalnie ${LIMITS.zonesMax} stref`,
     typeUnknown: "nieznany typ taryfy",
     noConfig: "plik nie zawiera konfiguracji kalkulatora",
+    nothingUsable: "w pliku nie ma poprawnej taryfy ani poprawnych urządzeń",
     rangeEmpty: "podaj obie daty",
     rangeBad: "nieprawidłowa data",
     rangeYears: `daty muszą mieścić się w latach ${LIMITS.yearMin}–${LIMITS.yearMax}`,
@@ -455,8 +457,9 @@ export function normalizeTariff(raw, { policy = "strict" } = {}) {
 // ---------------------------------------------------------------------------------------------
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
-// policy "strict" (import): any broken value refuses the whole list (RuleError);
-// policy "lenient" (stored data): the broken row / device is left out and reported in `problems`.
+// policy "strict" (saving from the form): any broken value refuses the device (RuleError);
+// policy "lenient" (stored data, imported files): the broken row / device is left out and
+// reported in `problems`; repairs are listed in `notes`.
 // newId(i) gives an id for device i when its own is missing, malformed or repeated.
 export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i + 1}` } = {}) {
     const notes = [],
@@ -516,10 +519,10 @@ export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i
             schedule.push({ from: own(s, "from"), to: own(s, "to"), days: days.days });
         });
         if (daysChanged) notes.push(at(where, "usunięto nieznane lub powtórzone nazwy dni tygodnia"));
+        // a device saved from the form must not overlap itself; read data keeps overlaps (counted once)
         if (strict) {
             const sp = scheduleProblems(schedule);
             if (sp.messages.length) fail(at(where, sp.messages[0]));
-            if (!schedule.length) notes.push(at(where, "brak godzin pracy — urządzenie liczy się jako 0 kWh"));
         }
         rawIds.push(own(raw, "id"));
         devices.push({ id: null, name: n.value, power: p.value, qty: q.value, schedule });
@@ -636,35 +639,45 @@ export function normalizeSlots(raw) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Import of an exported file: { tariff?, devices?, period? }. Throws RuleError with a message for
-// the user; returns the rebuilt values plus `notes` (automatic repairs to list after the import).
+// Import of an exported file { tariff?, devices?, period? } of any version (1.0.0, 1.0.1, 1.1.0).
+// It is read exactly like stored data (the "lenient" checks above): what cannot be used is left
+// out and listed in `problems`, harmless repairs are listed in `notes`. A part that is missing or
+// unusable is absent from the result, so the current tariff / devices / period stay.
+// Throws RuleError only when the file is not a calculator export at all, or when neither a
+// tariff nor any device is left (`problems` of the error says why).
 // ---------------------------------------------------------------------------------------------
-export function normalizeImport(data) {
+export function normalizeImport(data, { stamp = Date.now() } = {}) {
     if (!isObject(data)) throw new RuleError(sentence(MSG.noConfig));
     const rawTariff = own(data, "tariff"),
         rawDevices = own(data, "devices");
     const hasTariff = rawTariff !== undefined && rawTariff !== null,
         hasDevices = rawDevices !== undefined && rawDevices !== null;
     if (!hasTariff && !hasDevices) throw new RuleError(sentence(MSG.noConfig));
-    const out = { notes: [] };
+    const out = { problems: [], notes: [], hasPeriod: false };
     if (hasTariff) {
-        const r = normalizeTariff(rawTariff, { policy: "strict" });
-        out.tariff = r.tariff;
+        const r = normalizeTariff(rawTariff, { policy: "lenient" });
         out.notes.push(...r.notes);
+        if (r.tariff) out.tariff = r.tariff;
+        else out.problems.push(`${r.problem} Pominięto taryfę z pliku (bieżąca zostaje).`);
     }
     if (hasDevices) {
-        const stamp = Date.now();
-        const r = normalizeDevices(rawDevices, { policy: "strict", newId: (i) => `${stamp}${i}` });
-        out.devices = r.devices;
+        const r = normalizeDevices(rawDevices, { policy: "lenient", newId: (i) => `${stamp}${i}` });
+        out.problems.push(...r.problems);
         out.notes.push(...r.notes);
+        // an empty list in the file is an empty list; a list of only broken devices changes nothing
+        if (Array.isArray(rawDevices) && (r.devices.length || !rawDevices.length)) out.devices = r.devices;
+        else if (Array.isArray(rawDevices))
+            out.problems.push("Żadne urządzenie z pliku nie nadawało się do wczytania (bieżące zostają).");
     }
-    out.hasPeriod = Object.prototype.hasOwnProperty.call(data, "period");
-    if (out.hasPeriod) {
+    if (Object.prototype.hasOwnProperty.call(data, "period")) {
         const r = normalizePeriod(data.period);
-        if (r.error) {
-            out.hasPeriod = false;
-            out.notes.push(`Pominięto okres z pliku (${r.error}).`);
-        } else out.period = r.period;
+        if (r.error) out.problems.push(`Okres z pliku był nieprawidłowy (${r.error}) — pominięto go (bieżący zostaje).`);
+        else {
+            out.hasPeriod = true;
+            out.period = r.period;
+        }
     }
+    if (!out.tariff && !out.devices)
+        throw new RuleError(sentence(MSG.nothingUsable), { problems: [...out.problems, ...out.notes] });
     return out;
 }

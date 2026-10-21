@@ -38,8 +38,8 @@
   Lata 0–99 nie są już czytane jako 1900–1999, nieistniejąca data (np. 2026-13-45) jest odrzucana
   zamiast przesuwana na inny dzień, a kalendarz nie przewija się poza te lata.
 - **Nakładające się przedziały godzin jednego urządzenia liczą się raz** (urządzenie pracuje albo
-  nie). Takie dane mogły pochodzić tylko z importu w 1.0.x; wcześniej wspólny czas liczył się
-  podwójnie.
+  nie). Formularz na nie nie pozwala, ale mogą przyjść z pliku albo z danych zaimportowanych
+  w 1.0.x; wcześniej wspólny czas liczył się podwójnie.
 - Liczba dni okresu nie zależy już od strefy czasowej przeglądarki (wcześniej w strefach, w których
   zmiana czasu wypada o północy, np. w Chile, ostatni dzień zakresu nie był liczony).
 - **Etykiety mówią, co jest liczone:** przy zakresie dat „śr. miesięcznie (30 dni)” (= 30 × średnia
@@ -63,9 +63,9 @@
 - **Pusta lub niedokończona godzina jest błędem** („Uzupełnij godziny od–do”), a nie północą —
   wcześniej 08:00–[puste] zapisywało się i liczyło jako 08:00–24:00.
 - **Ilość tylko w liczbach całkowitych, z komunikatem:** „1,5”, „2.9” czy „1e3” nie są już po cichu
-  zapisywane jako 1 lub 2. Liczby w zapisie wykładniczym i szesnastkowym („0x10”) są odrzucane
-  także w imporcie; przecinek dziesiętny („1,5”) jest przyjmowany wszędzie tam, gdzie wolno
-  ułamki.
+  zapisywane jako 1 lub 2. Liczby w zapisie wykładniczym i szesnastkowym („0x10”) nie są liczbami
+  także w pliku (takie urządzenie jest pomijane i wymieniane w komunikacie); przecinek dziesiętny
+  („1,5”) jest przyjmowany wszędzie tam, gdzie wolno ułamki.
 - Urządzenia nie da się zapisać bez żadnego przedziału godzin, a przyciski „+ Dodaj Godziny”
   i „+ Dodaj Strefę” wyłączają się na limicie zamiast po cichu nie działać.
 - **Limit stref to naprawdę 8** — wcześniej formularz zatrzymywał się na 7, więc poprawnej taryfy
@@ -77,17 +77,25 @@
   taryfy ZmiennaX otwiera zakładkę tego dnia.
 - Pola wyboru dni w przedziałach godzin mają unikalne identyfikatory — kliknięcie dnia w jednym
   przedziale nie przełącza już dnia w innym.
-- **Import:** plik bez taryfy i bez urządzeń (np. inny plik JSON) jest odrzucany — wcześniej
-  pokazywał „Zaimportowano pomyślnie!” i odłączał aktywny profil. Plik podlega tym samym zasadom
-  co formularze (nakładające się przedziały, przedziały 0 h i bez dni są odrzucane), a komunikat
-  wskazuje urządzenie lub strefę i dozwolony zakres; plik, który nie jest JSON-em, daje polski
-  komunikat. Powtórzone identyfikatory urządzeń dostają nowe (wcześniej edycja jednego urządzenia
-  nadpisywała drugie, a usunięcie usuwało oba). Poprawki bez wpływu na wynik są wymieniane po
-  imporcie. Ten sam plik można wybrać ponownie po poprawieniu (pole wyboru pliku jest czyszczone).
+- **Import wczytuje każdy eksport kalkulatora — z 1.0.0, 1.0.1 i 1.1.0.** Zapowiedź z 1.0.1, że
+  wcześniejsze kopie zapasowe wczytują się jak dotąd, nadal obowiązuje — także dla kopii
+  z wartościami, które przyjmowały stare formularze. Plik jest czytany tak samo jak dane zapisane
+  w przeglądarce (ten sam kod): to, czego nie da się użyć (np. cena 1500 zł/kWh albo ujemna cena
+  strefy, moc lub ilość spoza zakresu, ułamek sztuk, pusta godzina, przedział 0 h lub bez dni,
+  tekst czy znaczniki HTML zamiast liczb i godzin), jest pomijane; drobne poprawki (za długa
+  nazwa, nieznane lub powtórzone dni) są wprowadzane automatycznie; nakładające się przedziały
+  zostają i liczą się raz. Pominięta część pliku zostawia bieżącą — taryfę, urządzenia albo okres.
+  Wynik importu pokazuje komunikat u góry strony (zamiast okna `alert`), który wymienia każdą
+  zmianę z nazwą urządzenia lub strefy i dozwolonym zakresem — w tym samym stylu co komunikat
+  o danych poprawionych przy starcie.
+- **Import odrzuca tylko plik, który nie jest eksportem kalkulatora** (np. inny plik JSON —
+  wcześniej pokazywał „Zaimportowano pomyślnie!” i odłączał aktywny profil), **albo taki, w którym
+  nie zostało nic poprawnego**; wtedy nic się nie zmienia, a komunikat podaje powody. Plik, który
+  nie jest JSON-em, daje polski komunikat. Powtórzone identyfikatory urządzeń dostają nowe
+  (wcześniej edycja jednego urządzenia nadpisywała drugie, a usunięcie usuwało oba). Ten sam
+  plik można wybrać ponownie po poprawieniu (pole wyboru pliku jest czyszczone).
 - **Eksport zawiera też wybrany okres**, a nazwa pliku ma datę lokalną (wcześniej UTC — w nocy
-  dzień wcześniejszą). Eksporty z 1.0.x wczytują się jak dotąd (bez okresu zostaje bieżący), a
-  wartości spoza zakresów, które przyjmowały stare formularze (np. cena 1500 zł/kWh, pusta
-  godzina), są zgłaszane z nazwą urządzenia i dozwolonym zakresem.
+  dzień wcześniejszą). Eksport bez okresu (z 1.0.x) zostawia przy imporcie bieżący okres.
 
 ### Wyświetlanie
 - **Polski zapis liczb wszędzie:** przecinek dziesiętny, grupowanie cyfr („12 345,50 zł”,

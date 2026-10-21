@@ -1105,10 +1105,35 @@ input[type="number"] {
     border-color: rgba(248, 81, 73, 0.55);
     background: rgba(248, 81, 73, 0.12);
 }
-.notice-text {
+.notice-info {
+    border-color: rgba(88, 166, 255, 0.5);
+    background: rgba(88, 166, 255, 0.1);
+}
+.notice-body {
     flex: 1;
+    min-width: 0;
+}
+.notice-text {
     white-space: pre-line;
     overflow-wrap: anywhere;
+}
+.notice-list {
+    margin-top: 4px;
+    padding-left: 18px;
+    list-style: disc;
+}
+.notice-list li {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+.notice-more summary {
+    cursor: pointer;
+    margin-top: 4px;
+    color: var(--accent);
+}
+.notice-footer {
+    margin-top: 6px;
+    color: var(--text-muted);
 }
 .notice-close {
     background: none;

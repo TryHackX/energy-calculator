@@ -62,6 +62,10 @@ Godziny w zapisie `GG:MM`; puste lub niedokończone pole godziny jest błędem (
 liczone jako północ). Liczby w zwykłym zapisie dziesiętnym z kropką lub przecinkiem („1,5”);
 zapis wykładniczy („1e3”), szesnastkowy („0x10”) itp. jest odrzucany z komunikatem.
 
+Formularz nie zapisze wartości, która łamie zasadę. Dane odczytywane z przeglądarki i pliki
+importu są czytane w ten sam sposób: część, której nie da się użyć, jest pomijana, drobne
+usterki są poprawiane, a strona wymienia każdą zmianę (zob. „Dane w przeglądarce” i „Import”).
+
 ## Dane w przeglądarce
 
 - Kalkulator używa tylko kluczy `kwh_*` w `localStorage`. „Przywróć Domyślne” usuwa wyłącznie
@@ -80,18 +84,24 @@ zapis wykładniczy („1e3”), szesnastkowy („0x10”) itp. jest odrzucany z 
 
 ## Import
 
-- Plik jest sprawdzany w całości, zanim cokolwiek zostanie zmienione. Błąd (np. cena spoza
-  zakresu, pusta godzina, nakładające się przedziały) kończy import komunikatem, który wskazuje
-  urządzenie lub strefę i dozwolony zakres; dane w przeglądarce zostają bez zmian. Plik, który
-  nie zawiera ani taryfy, ani urządzeń (np. inny plik JSON), jest odrzucany.
-- Poprawki, które nie zmieniają wyniku, są wprowadzane automatycznie i wymieniane po imporcie:
-  nazwa dłuższa niż 120 znaków (skracana), nieznane lub powtórzone nazwy dni (usuwane),
-  nieprawidłowe wartości nieaktywnego typu taryfy (pomijane), okres spoza zakresu dat
-  (pomijany), urządzenie bez godzin pracy (zostaje, liczy się jako 0 kWh). Bez komunikatu:
-  spacje wokół nazwy są obcinane, a urządzenie z powtórzonym lub nieprawidłowym
-  identyfikatorem dostaje nowy (inaczej edycja jednego zmieniałaby drugie).
-- Plik tylko z taryfą albo tylko z urządzeniami zmienia tylko tę część. Plik bez okresu (eksport
-  z wersji 1.0.x) zostawia bieżący okres.
+- **Każdy eksport kalkulatora się wczytuje** — z wersji 1.0.0, 1.0.1 i 1.1.0. Plik jest czytany
+  dokładnie tak jak dane zapisane w przeglądarce (te same zasady i ten sam kod): to, czego nie
+  da się użyć, jest pomijane — przedział godzin (pusta lub niedokończona godzina, 0 h, brak dni),
+  urządzenie (np. moc lub ilość spoza zakresu, ułamek sztuk, tekst czy znaczniki HTML zamiast
+  liczby), taryfa (np. cena spoza zakresu, luka w strefach) albo okres (data spoza 2000–2100) —
+  a drobne poprawki są wprowadzane automatycznie (nazwa dłuższa niż 120 znaków, nieznane lub
+  powtórzone nazwy dni, nieprawidłowe wartości nieaktywnego typu taryfy, ponad 6 przedziałów
+  albo ponad 500 urządzeń). Nakładające się przedziały zostają i liczą się raz.
+- Po imporcie komunikat u góry strony wymienia każdą zmianę, z nazwą urządzenia lub strefy
+  i dozwolonym zakresem (tak samo jak przy danych poprawianych przy starcie). Bez komunikatu
+  są tylko obcinane spacje wokół nazwy i nowy identyfikator dla urządzenia z powtórzonym albo
+  nieprawidłowym (inaczej edycja jednego urządzenia zmieniałaby drugie).
+- Pominięta część pliku zostawia bieżącą: taryfa z pliku z ceną spoza zakresu nie zmienia
+  bieżącej taryfy, a lista z samymi błędnymi urządzeniami nie usuwa bieżących. Plik tylko z taryfą
+  albo tylko z urządzeniami zmienia tylko tę część; plik bez okresu (eksport z wersji 1.0.x)
+  zostawia bieżący okres.
+- Odrzucany — bez żadnej zmiany — jest tylko plik, który nie jest eksportem kalkulatora (np. inny
+  plik JSON), albo taki, w którym nie zostało nic poprawnego; komunikat podaje powody.
 - Import nie nadpisuje zapisanego profilu (po imporcie żaden profil nie jest aktywny).
 
 ## Model obliczeń — uwagi
@@ -124,8 +134,9 @@ zapis wykładniczy („1e3”), szesnastkowy („0x10”) itp. jest odrzucany z 
     jako kolizja (choć naprawdę nie działają jednocześnie), a Pon 22:00–06:00 i Wt 05:00–07:00
     są przyjmowane, choć naprawdę nakładają się we wtorek 05:00–06:00 — ta godzina liczy się wtedy
     dwa razy.
-- Przedziały jednego urządzenia nakładające się w tym samym dniu (możliwe tylko w danych ze
-  starszej wersji) liczą się raz: urządzenie albo pracuje, albo nie.
+- Przedziały jednego urządzenia nakładające się w tym samym dniu (formularz na to nie pozwala,
+  ale mogą przyjść z pliku albo z danych starszej wersji) liczą się raz: urządzenie albo pracuje,
+  albo nie.
 - Każda doba ma 24 godziny — zmiana czasu nie jest modelowana: w dniu zmiany na czas letni
   liczona jest godzina, której nie ma, a w dniu zmiany na zimowy powtórzona godzina liczy się raz
   (urządzenie pracujące całą dobę: marzec 2026 — 744 kWh zamiast 743, październik — 744 zamiast
