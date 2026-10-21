@@ -2,6 +2,7 @@ import {
     TariffState,
     DeviceState,
     PeriodState,
+    SlotState,
     KEYS,
     repairStoredData,
     onDataProblem,
@@ -21,11 +22,23 @@ import {
     tariffDialogValues,
     showTariffError,
     showDeviceError,
-    closeAllModals,
+    describeTariff,
+    putMessage,
 } from "./ui.js";
+import { openDialog, closeDialog } from "./dialog.js";
 import { computeTotals } from "./calculator.js";
 import { initQuickSlots, renderSlotBar, syncActiveSlot } from "./slots.js";
-import { defaultTariff, normalizeImport, checkTariffBlock, checkDeviceForm, checkRange, LIMITS, TARIFF_TYPES, RuleError } from "./rules.js";
+import {
+    defaultTariff,
+    normalizeImport,
+    checkTariffBlock,
+    checkDeviceForm,
+    checkRange,
+    sentence,
+    LIMITS,
+    TARIFF_TYPES,
+    RuleError,
+} from "./rules.js";
 import { formatMoney, formatKwh, formatDatePl, describeRangeDuration, escapeHtml, MONTHS_PL } from "./format.js";
 import { notify } from "./notice.js";
 
@@ -60,16 +73,17 @@ function start() {
         renderAll();
     } catch (e) {
         console.error(e);
-        notify("Nie udało się wyświetlić zapisanych danych. Użyj „Przywróć Domyślne”, aby zacząć od nowa.", { kind: "error" });
+        notify("Nie udało się wyświetlić zapisanych danych. Użyj „Przywróć domyślne”, aby zacząć od nowa.", { kind: "error" });
     }
     window.addEventListener("storage", onStorageEvent);
 }
 
+// First run: the default tariff is saved and in use at once; the dialog offers to change it, and
+// closing it in any way (Esc, a click outside, "Zostaw domyślną") keeps the default.
 function firstRun() {
     const t = defaultTariff();
     TariffState.save(t);
-    openTariffModal(t);
-    document.querySelector(".modal-backdrop").style.pointerEvents = "none";
+    openTariffModal(t, { firstRun: true });
 }
 
 function wireControls() {
@@ -79,14 +93,12 @@ function wireControls() {
     document.addEventListener("kwh-update", () => updateDashboard());
     $("save-tariff-btn").addEventListener("click", saveTariff);
     $("save-device-btn").addEventListener("click", saveDevice);
-    $("reset-all-btn").addEventListener("click", () => {
-        $("modal-container").classList.remove("hidden");
-        $("reset-modal").classList.remove("hidden");
-    });
-    $("cancel-reset-btn").addEventListener("click", () => closeAllModals());
+    $("reset-all-btn").addEventListener("click", () => openDialog("reset-modal", { initial: "#cancel-reset-btn" }));
+    $("cancel-reset-btn").addEventListener("click", () => closeDialog());
     $("confirm-reset-btn").addEventListener("click", resetAll);
     $("edit-tariff-btn").addEventListener("click", () => openTariffModal(TariffState.get() || defaultTariff()));
     $("print-btn").addEventListener("click", () => window.print());
+    window.addEventListener("beforeprint", renderPrintInfo);
     $("export-btn").addEventListener("click", exportConfig);
     $("import-btn-trigger").addEventListener("click", () => $("import-file").click());
     $("import-file").addEventListener("change", importFile);
@@ -99,7 +111,7 @@ function onStorageEvent(e) {
 }
 
 function refreshFromStorage(refused) {
-    const hadDialog = closeAllModals();
+    const hadDialog = closeDialog();
     renderAll({ sync: false });
     if (refused) notify("Dane zmieniono w innej karcie. Widok odświeżono — wprowadź zmianę jeszcze raz.");
     else if (hadDialog) notify("Dane zmieniono w innej karcie — otwarte okno zamknięto, a widok odświeżono.");
@@ -115,16 +127,50 @@ function renderAll({ sync = true } = {}) {
 // Dashboard
 // ---------------------------------------------------------------------------------------------
 let currentDateContext = null;
+let lastTotals = null;
 
 export function updateDashboard({ sync = true } = {}) {
     currentDateContext = PeriodState.get();
-    const devices = DeviceState.getAll(),
-        totals = computeTotals(TariffState.get(), devices, currentDateContext);
+    const tariff = TariffState.get(),
+        devices = DeviceState.getAll(),
+        totals = computeTotals(tariff, devices, currentDateContext);
+    lastTotals = totals;
     renderDeviceList(devices, totals.devices, currentDateContext);
     renderSummary(totals);
     renderPeriodLabels(totals);
     if (sync) syncActiveSlot();
+    renderTariffInfo(tariff);
+    renderPrintInfo();
     markSeen();
+}
+
+// The tariff in use: one line under the summary; every zone on the printout.
+function renderTariffInfo(tariff) {
+    const d = describeTariff(tariff);
+    $("tariff-line").textContent = d.short;
+    $("print-tariff").replaceChildren(
+        ...d.lines.map((line) => {
+            const el = document.createElement("span");
+            el.className = "print-line";
+            el.textContent = line;
+            return el;
+        }),
+    );
+}
+
+// Printout header: date, profile and period (refreshed again right before printing).
+function renderPrintInfo() {
+    $("print-date").textContent = new Date().toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" });
+    const idx = SlotState.getActive(),
+        slot = idx === null ? null : SlotState.getAll()[idx];
+    $("print-profile").textContent = slot ? `${slot.name} (slot ${idx + 1})` : "bez zapisanego profilu (bieżące wyliczenie)";
+    const ctx = currentDateContext;
+    $("print-period").textContent =
+        ctx && ctx.type === "range"
+            ? `${formatDatePl(ctx.from)} – ${formatDatePl(ctx.to)} (${describeRangeDuration(ctx.from, ctx.to)})`
+            : ctx
+              ? `${MONTHS_PL[ctx.month]} ${ctx.year} (${lastTotals ? lastTotals.days : ""} dni)`
+              : "standardowe 30 dni";
 }
 
 function renderPeriodLabels(totals) {
@@ -168,8 +214,7 @@ function saveTariff() {
     } catch (e) {
         return void showTariffError(e instanceof RuleError ? e.message : "Nie udało się zapisać taryfy.", e.day);
     }
-    closeAllModals();
-    document.querySelector(".modal-backdrop").style.pointerEvents = "auto";
+    closeDialog();
     updateDashboard();
 }
 
@@ -180,7 +225,7 @@ function newDeviceId(list) {
 }
 
 function saveDevice() {
-    if (!validateDeviceForm()) return;
+    if (!validateDeviceForm({ submit: true })) return;
     if (!ensureFresh()) return;
     const { device } = checkDeviceForm(collectDeviceForm());
     if (!device) return;
@@ -193,7 +238,7 @@ function saveDevice() {
     } catch (e) {
         return void showDeviceError(e instanceof RuleError ? e.message : "Nie udało się zapisać urządzenia.");
     }
-    closeAllModals();
+    closeDialog();
     updateDashboard();
 }
 
@@ -203,51 +248,57 @@ function saveDevice() {
 const clampYear = (y) => Math.min(LIMITS.yearMax, Math.max(LIMITS.yearMin, y));
 
 function setupDateModal() {
-    const trigger = $("date-trigger-btn"),
-        modal = $("date-modal"),
-        container = $("modal-container"),
+    const view = $("calendar-view"),
         rangeFrom = $("range-from"),
         rangeTo = $("range-to"),
         rangeError = $("range-error");
-    if (modal.parentNode !== container) container.appendChild(modal);
     let year = clampYear(new Date().getFullYear());
 
+    // The year pager and the 12 month buttons are drawn once; paging only updates them, so the
+    // focus stays where it is and the new year is read out (aria-live).
+    view.innerHTML = `
+        <div class="year-selector">
+            <button type="button" class="year-btn" id="prev-year" aria-label="Poprzedni rok"><span aria-hidden="true">❮</span></button>
+            <div id="cal-year-display" aria-live="polite"></div>
+            <button type="button" class="year-btn" id="next-year" aria-label="Następny rok"><span aria-hidden="true">❯</span></button>
+        </div>
+        <div class="month-grid" role="group" aria-label="Miesiąc">
+            ${MONTHS_PL.map((name, m) => `<button type="button" class="month-btn" data-m="${m}" aria-pressed="false">${name}</button>`).join("")}
+        </div>`;
+    const prev = $("prev-year"),
+        next = $("next-year"),
+        months = Array.from(view.querySelectorAll(".month-btn"));
+
     function renderCalendar() {
-        const view = $("calendar-view"),
-            ctx = currentDateContext;
-        let html = `
-            <div class="year-selector">
-                <button class="year-btn" id="prev-year" ${year <= LIMITS.yearMin ? "disabled" : ""}>❮</button>
-                <div id="cal-year-display">${year}</div>
-                <button class="year-btn" id="next-year" ${year >= LIMITS.yearMax ? "disabled" : ""}>❯</button>
-            </div>
-            <div class="month-grid">`;
-        MONTHS_PL.forEach((name, m) => {
-            const selected = ctx && ctx.year === year && ctx.month === m;
-            html += `<div class="month-btn ${selected ? "selected" : ""}" data-m="${m}">${name}</div>`;
-        });
-        view.innerHTML = html + "</div>";
-        view.querySelector("#prev-year").onclick = () => {
-            year = clampYear(year - 1);
-            renderCalendar();
-        };
-        view.querySelector("#next-year").onclick = () => {
-            year = clampYear(year + 1);
-            renderCalendar();
-        };
-        view.querySelectorAll(".month-btn").forEach((b) => {
-            b.onclick = () => choose({ year, month: Number(b.dataset.m) });
+        const ctx = currentDateContext;
+        $("cal-year-display").textContent = String(year);
+        prev.disabled = year <= LIMITS.yearMin;
+        next.disabled = year >= LIMITS.yearMax;
+        months.forEach((b, m) => {
+            const selected = !!ctx && ctx.type !== "range" && ctx.year === year && ctx.month === m;
+            b.classList.toggle("selected", selected);
+            b.setAttribute("aria-pressed", String(selected));
+            b.setAttribute("aria-label", `${MONTHS_PL[m]} ${year}`);
         });
     }
-    function close() {
-        container.classList.add("hidden");
-        modal.classList.add("hidden");
+    function page(delta) {
+        const button = delta < 0 ? prev : next,
+            had = document.activeElement === button;
+        year = clampYear(year + delta);
+        renderCalendar();
+        // at the first or the last year this arrow is disabled: the focus moves to the other one
+        if (button.disabled && (had || document.activeElement === document.body)) (delta < 0 ? next : prev).focus();
     }
     function showRangeError(msg, fields = { from: false, to: false }) {
-        rangeFrom.classList.toggle("input-error", !!fields.from);
-        rangeTo.classList.toggle("input-error", !!fields.to);
-        rangeError.textContent = msg;
-        rangeError.classList.toggle("hidden", !msg);
+        for (const [input, bad] of [
+            [rangeFrom, fields.from],
+            [rangeTo, fields.to],
+        ]) {
+            input.classList.toggle("input-error", !!bad);
+            if (bad) input.setAttribute("aria-invalid", "true");
+            else input.removeAttribute("aria-invalid");
+        }
+        putMessage(rangeError, msg);
     }
     function choose(period) {
         if (!ensureFresh()) return;
@@ -256,32 +307,45 @@ function setupDateModal() {
         } catch (e) {
             return void showRangeError(e.message);
         }
-        close();
+        closeDialog();
         updateDashboard();
     }
-    $("apply-range-btn").onclick = () => {
+    prev.addEventListener("click", () => page(-1));
+    next.addEventListener("click", () => page(1));
+    months.forEach((b) => b.addEventListener("click", () => choose({ year, month: Number(b.dataset.m) })));
+    $("apply-range-btn").addEventListener("click", () => {
         const r = checkRange(rangeFrom.value, rangeTo.value);
-        if (r.error) return void showRangeError(r.error.charAt(0).toUpperCase() + r.error.slice(1) + ".", r.fields);
+        if (r.error) {
+            showRangeError(sentence(r.error), r.fields);
+            (r.fields.from || !r.fields.to ? rangeFrom : rangeTo).focus();
+            return;
+        }
         showRangeError("");
         choose(r.period);
-    };
-    trigger.onclick = () => {
-        const ctx = currentDateContext;
-        container.classList.remove("hidden");
-        modal.classList.remove("hidden");
+    });
+    // a corrected range takes the message away at once
+    for (const input of [rangeFrom, rangeTo])
+        input.addEventListener("input", () => {
+            if (!rangeError.classList.contains("hidden") && !checkRange(rangeFrom.value, rangeTo.value).error) showRangeError("");
+        });
+    $("date-trigger-btn").addEventListener("click", () => {
+        const ctx = currentDateContext,
+            isRange = !!ctx && ctx.type === "range";
         showRangeError("");
-        if (ctx && ctx.type === "range") {
+        if (isRange) {
             year = Number(ctx.from.slice(0, 4));
             rangeFrom.value = ctx.from;
             rangeTo.value = ctx.to;
         } else year = ctx ? ctx.year : clampYear(new Date().getFullYear());
         renderCalendar();
-    };
-    $("date-modal-close").onclick = close;
-    $("set-standard-btn").onclick = () => choose(null);
-    container.addEventListener("mousedown", (e) => {
-        if (e.target === container && !modal.classList.contains("hidden")) close();
+        // the focus starts on the selected month, the range, or this month
+        const thisMonth = year === new Date().getFullYear() ? new Date().getMonth() : 0;
+        openDialog("date-modal", {
+            initial: () => view.querySelector('.month-btn[aria-pressed="true"]') || (isRange ? rangeFrom : months[thisMonth]),
+        });
     });
+    $("date-modal-close").addEventListener("click", () => closeDialog());
+    $("set-standard-btn").addEventListener("click", () => choose(null));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,7 +404,7 @@ function importConfig(text) {
     if (r.hasPeriod) entries.push([KEYS.period, r.period ? JSON.stringify(r.period) : null]);
     entries.push([KEYS.active, null]); // the file does not overwrite a saved profile
     const saved = commit(entries);
-    closeAllModals();
+    closeDialog();
     renderAll();
     const items = [...r.problems, ...r.notes];
     let head = saved
@@ -361,6 +425,6 @@ function resetAll() {
         [KEYS.period, null],
         [KEYS.active, null],
     ]);
-    closeAllModals();
+    closeDialog();
     renderAll();
 }

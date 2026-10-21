@@ -1,3 +1,5 @@
+// The page's forms and lists: the tariff and device dialogs (with their live validation), the
+// device list and the cost summary. Dialogs open and close through js/dialog.js.
 import { DeviceState, ensureFresh } from "./state.js";
 import {
     DAYS,
@@ -9,82 +11,65 @@ import {
     scheduleProblems,
     checkDeviceForm,
     checkPrice,
+    checkTariffBlock,
+    parseTime,
     sentence,
 } from "./rules.js";
-import { formatMoney, formatKwh, formatPower, formatInteger, escapeHtml } from "./format.js";
+import { formatMoney, formatKwh, formatPower, formatInteger, formatNumber, plural, escapeHtml } from "./format.js";
+import { openDialog, closeDialog, setupDialogs, redrawKeepingFocus } from "./dialog.js";
+
+// closeAllModals(): kept under its old name for the other modules.
+export { closeDialog as closeAllModals };
+
+const byId = (id) => document.getElementById(id);
+const isElement = (x) => !!x && x.nodeType === 1;
+
+const DAY_NAMES = {
+    pon: "Poniedziałek",
+    wt: "Wtorek",
+    śr: "Środa",
+    czw: "Czwartek",
+    pt: "Piątek",
+    sob: "Sobota",
+    nd: "Niedziela",
+};
+const EMPTY_LIST = "Brak urządzeń. Dodaj pierwsze urządzenie!";
+
 let pendingDeleteId = null;
 
-// Hides every dialog; returns true if one was open.
-export function closeAllModals() {
-    const container = document.getElementById("modal-container");
-    const open = Array.from(container.querySelectorAll(".modal")).filter((m) => !m.classList.contains("hidden"));
-    open.forEach((m) => m.classList.add("hidden"));
-    container.classList.add("hidden");
-    return open.length > 0;
-}
-
 export function setupModalHandlers() {
-    document.querySelectorAll(".tariff-opt").forEach((e) => {
-        e.addEventListener("click", (ev) => switchTariffType(ev.currentTarget.dataset.type));
+    setupDialogs();
+    setupValidation();
+    document.querySelectorAll(".tariff-opt").forEach((b) => b.addEventListener("click", () => switchTariffType(b.dataset.type)));
+    byId("cancel-tariff-btn").addEventListener("click", () => closeDialog());
+    byId("cancel-delete-btn").addEventListener("click", () => {
+        pendingDeleteId = null;
+        closeDialog();
     });
-    const e = document.getElementById("modal-container");
-    let t = !1;
-    (document.getElementById("cancel-delete-btn").addEventListener("click", () => {
-        (closeAllModals(), (pendingDeleteId = null));
-    }),
-        document.getElementById("confirm-delete-btn").addEventListener("click", () => {
-            const id = pendingDeleteId;
-            pendingDeleteId = null;
-            if (!ensureFresh()) return;
-            (id && (DeviceState.delete(id), document.dispatchEvent(new CustomEvent("kwh-update"))), closeAllModals());
-        }));
-    (document.addEventListener("click", (e) => {
-        if (e.target.classList.contains("zone-del-btn")) {
-            const t = e.target.parentElement.parentElement;
-            (e.target.parentElement.remove(),
-                t.id.includes("zones-list") && validateAllCollisions(t.id));
+    byId("confirm-delete-btn").addEventListener("click", () => {
+        const id = pendingDeleteId;
+        pendingDeleteId = null;
+        if (!ensureFresh()) return;
+        if (id) {
+            DeviceState.delete(id);
+            document.dispatchEvent(new CustomEvent("kwh-update"));
         }
-        if (e.target.classList.contains("schedule-del-btn")) {
-            (e.target.parentElement.parentElement.parentElement.remove(),
-                validateAllCollisions("schedule-list"));
-        }
-    }),
-        e.addEventListener("mousedown", (n) => {
-            t = !(n.target !== e && !n.target.classList.contains("modal-backdrop"));
-        }),
-        document.addEventListener("keydown", (e) => {
-            if (("Escape" === e.key && closeAllModals(), "Enter" === e.key)) {
-                const isOpen = (id) => {
-                        const m = document.getElementById(id);
-                        return m && !m.classList.contains("hidden");
-                    },
-                    confirmFor = {
-                        "tariff-modal": "save-tariff-btn",
-                        "device-modal": "save-device-btn",
-                        "reset-modal": "confirm-reset-btn",
-                        "delete-device-modal": "confirm-delete-btn",
-                        "slot-rename-modal": "confirm-slot-rename-btn",
-                        "slot-clear-modal": "confirm-slot-clear-btn",
-                    };
-                for (const [modalId, btnId] of Object.entries(confirmFor))
-                    if (isOpen(modalId)) {
-                        (document.getElementById(btnId).click(), e.preventDefault());
-                        break;
-                    }
-            }
-        }),
-        e.addEventListener("mouseup", (n) => {
-            (t && (n.target === e || n.target.classList.contains("modal-backdrop")) && closeAllModals(), (t = !1));
-        }),
-        document.getElementById("add-device-btn").addEventListener("click", () => {
-            openDeviceModal();
-        }),
-        document.getElementById("cancel-device-btn").addEventListener("click", () => {
-            closeAllModals();
-        }),
-        document.getElementById("add-schedule-btn").addEventListener("click", () => {
-            addScheduleRow();
-        }));
+        closeDialog();
+    });
+    byId("add-device-btn").addEventListener("click", () => openDeviceModal());
+    byId("cancel-device-btn").addEventListener("click", () => closeDialog());
+    byId("add-schedule-btn").addEventListener("click", () => {
+        const row = addScheduleRow();
+        row && row.querySelector(".s-from").focus();
+    });
+    byId("schedule-list").addEventListener("click", (e) => {
+        const del = isElement(e.target) && e.target.closest(".schedule-del-btn");
+        if (del) removeRow(del.closest(".schedule-row"));
+    });
+    // the tariff form is redrawn on every type switch: its buttons are handled here, once
+    const area = byId("tariff-config-area");
+    area.addEventListener("click", onTariffAreaClick);
+    area.addEventListener("keydown", onDayTabKey);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -108,21 +93,21 @@ function valuesFor(type) {
     return { days };
 }
 
+const rowsOf = (list) =>
+    list ? Array.from(list.children).filter((c) => c.classList.contains("zone-row") || c.classList.contains("schedule-row")) : [];
+
+function readZoneRow(r) {
+    return { from: r.querySelector(".z-from").value, to: r.querySelector(".z-to").value, price: r.querySelector(".z-price").value };
+}
+
 function readZones(listId) {
-    const list = document.getElementById(listId);
-    return list
-        ? Array.from(list.querySelectorAll(".variable-zone-row")).map((r) => ({
-              from: r.querySelector(".z-from").value,
-              to: r.querySelector(".z-to").value,
-              price: r.querySelector(".z-price").value,
-          }))
-        : [];
+    return rowsOf(byId(listId)).map(readZoneRow);
 }
 
 // The values of one type as they are in the dialog now (raw text, checked on save).
 function readTariffBlock(type) {
     if (type === "fixed") {
-        const p = document.getElementById("fixed-price");
+        const p = byId("fixed-price");
         return { price: p ? p.value : "" };
     }
     if (type === "variable") return { zones: readZones("zones-list") };
@@ -130,7 +115,11 @@ function readTariffBlock(type) {
 }
 
 function setActiveTypeButton(type) {
-    document.querySelectorAll(".tariff-opt").forEach((b) => b.classList.toggle("active", b.dataset.type === type));
+    document.querySelectorAll(".tariff-opt").forEach((b) => {
+        const on = b.dataset.type === type;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", String(on));
+    });
 }
 
 function switchTariffType(type) {
@@ -138,6 +127,7 @@ function switchTariffType(type) {
     tariffDialog.drafts[tariffDialog.type] = readTariffBlock(tariffDialog.type);
     tariffDialog.type = type;
     hideTariffError();
+    delete byId("tariff-modal").dataset.submitted; // the other type's form starts without messages
     setActiveTypeButton(type);
     populateTariffConfig(type, valuesFor(type));
 }
@@ -151,190 +141,289 @@ export function tariffDialogValues() {
 }
 
 function hideTariffError() {
-    const box = document.getElementById("modal-error-box");
-    box && ((box.style.display = "none"), (box.textContent = ""));
+    const box = byId("modal-error-box");
+    if (box) {
+        box.style.display = "none";
+        box.textContent = "";
+    }
 }
 
-// Shows a save error under the tariff form; for ZmiennaX it also opens the day it concerns.
+// The reason a save was refused, at the end of the form (read out at once: role="alert"). Every
+// message of the form is shown from now on; for ZmiennaX the tab of the day it concerns opens.
 export function showTariffError(message, day = null) {
-    const t = document.getElementById("tariff-config-area");
-    let r = document.getElementById("modal-error-box");
-    if (!r) {
-        ((r = document.createElement("div")),
-            (r.id = "modal-error-box"),
-            r.setAttribute("role", "alert"),
-            (r.style.color = "#ff7b72"),
-            (r.style.marginTop = "10px"),
-            (r.style.padding = "10px"),
-            (r.style.border = "1px solid #f44336"),
-            (r.style.borderRadius = "4px"),
-            (r.style.backgroundColor = "rgba(244, 67, 54, 0.1)"));
-        t.insertAdjacentElement("afterend", r);
+    const area = byId("tariff-config-area");
+    let box = byId("modal-error-box");
+    if (!box) {
+        box = document.createElement("div");
+        box.id = "modal-error-box";
+        box.className = "form-error";
+        box.setAttribute("role", "alert");
+        area.insertAdjacentElement("afterend", box);
     }
-    ((r.textContent = message), (r.style.display = "block"));
-    if (day) {
-        const tab = document.querySelector(`.day-tab[data-day="${day}"]`);
-        tab && tab.click();
-    }
+    byId("tariff-modal").dataset.submitted = "1";
+    if (day && tariffDialog.type === "variableX") selectDayTab(day);
+    quietly(validateTariffForm);
+    box.replaceChildren(warnIcon(), document.createTextNode(message));
+    box.style.display = "";
+    focusFirstInvalid(byId("tariff-modal"));
 }
 
-export function populateTariffConfig(e, values = valuesFor(e)) {
-    const t = document.getElementById("tariff-config-area");
-    if (((t.innerHTML = ""), "fixed" === e)) {
-        t.innerHTML = `
+const ADD = '<span aria-hidden="true">+</span>';
+
+function zoneFieldset(listId, legend, button) {
+    return `
+        <fieldset class="zone-fieldset">
+            <legend>${legend}</legend>
+            <div id="${listId}" class="zone-list"></div>
+            <p class="list-error field-error hidden" id="${listId}-error"></p>
+            <button type="button" class="btn btn-sm btn-secondary add-zone-btn" data-zone-list="${listId}">${ADD} ${button}</button>
+        </fieldset>`;
+}
+
+export function populateTariffConfig(type, values = valuesFor(type)) {
+    const area = byId("tariff-config-area");
+    if (type === "fixed") {
+        area.innerHTML = `
             <div class="form-group">
-                <label>Średnia cena za kWh (PLN)</label>
-                <input type="number" id="fixed-price" min="0" max="${LIMITS.priceMax}" step="any" value="${escapeHtml(values.price)}" placeholder="1.18">
-            </div>
-        `;
-        const p = document.getElementById("fixed-price");
-        p.addEventListener("input", () => {
-            const err = checkPrice(p.value).error;
-            (p.classList.toggle("input-error", !!err), updateValidationMsg(t, !!err, err ? [sentence(err)] : []));
-        });
-    } else if ("variable" === e)
-        ((t.innerHTML = `
-            <div class="form-group">
-                <label>Strefy czasowe (Max ${LIMITS.zonesMax})</label>
-                <div id="zones-list"></div>
-                <button type="button" class="btn btn-sm btn-secondary add-zone-btn" data-zone-list="zones-list" onclick="addZoneRow('zones-list')">+ Dodaj Strefę</button>
-            </div>
-        `),
-            (window.addZoneRow = addZoneRow),
-            values.zones.forEach((z) => addZoneRow("zones-list", z)),
-            validateAllCollisions("zones-list"));
-    else if ("variableX" === e) {
-        const e = DAYS,
-            n = [
-                ...e.map(
-                    (e) =>
-                        `<button type="button" class="day-tab btn-sm btn-secondary" data-day="${e}">${e.toUpperCase()}</button>`,
-                ),
-                '<span style="color:#aaa; font-size:1.2em; margin:0 4px;">|</span>',
-                '<button type="button" class="day-tab btn-sm btn-secondary" data-day="bulk" style="font-weight:bold;">ALL</button>',
-            ].join(" ");
-        t.innerHTML = `\n            <div class="day-tabs-nav" style="display:flex; align-items:center; gap:4px; margin-bottom:12px; overflow-x:auto;">${n}</div>\n            <div id="varx-content"></div>\n        `;
-        const d = document.getElementById("varx-content");
-        ((window.addZoneRow = addZoneRow),
-            e.forEach((e) => {
-                const t = document.createElement("div");
-                ((t.className = "varx-day-group " + ("pon" === e ? "" : "hidden")),
-                    (t.dataset.day = e),
-                    (t.innerHTML = `\n                <h4>${e.toUpperCase()}</h4>\n                <div id="zones-list-${e}"></div>\n                <button type="button" class="btn btn-sm btn-secondary add-zone-btn" data-zone-list="zones-list-${e}" onclick="addZoneRow('zones-list-${e}')">+ Dodaj Strefę (${e})</button>\n            `),
-                    d.appendChild(t),
-                    (values.days[e] || []).forEach((z) => addZoneRow(`zones-list-${e}`, z)),
-                    validateAllCollisions(`zones-list-${e}`));
-            }));
-        const a = document.createElement("div");
-        ((a.className = "varx-day-group hidden"), (a.dataset.day = "bulk"));
-        const o = e
-            .map(
-                (e, t) =>
-                    `\n            <div style="display:inline-flex; align-items:center; margin-right:12px;">\n                <input type="checkbox" id="bulk-d-${t}" class="bulk-day-check" value="${e}" checked style="cursor:pointer; accent-color: var(--primary-color);">\n                <label for="bulk-d-${t}" style="margin-left:4px; cursor:pointer; font-size:0.9em; color: var(--text-color);">${e.toUpperCase()}</label>\n            </div>\n        `,
-            )
-            .join("");
-        ((a.innerHTML = `\n            <div style="background:var(--bg-secondary, #2b2b2b); border:1px solid var(--border-color, #444); border-radius:6px; padding:15px; margin-bottom:15px;">\n                <h4 style="margin-top:0; color:var(--text-color, #fff); font-size:1em; margin-bottom:10px;">Edycja Zbiorcza</h4>\n                <div style="margin-bottom:15px;">\n                    <small style="display:block; margin-bottom:8px; color:var(--text-muted, #aaa); font-weight:600;">Zastosuj do dni:</small>\n                    <div style="display:flex; flex-wrap:wrap; gap:4px;">\n                        ${o}\n                    </div>\n                </div>\n\n                <div style="border-top:1px solid var(--border-color, #444); margin:10px 0; padding-top:10px;">\n                    <label style="display:block; margin-bottom:8px; font-weight:600; font-size:0.9em; color:var(--text-color, #fff);">Konfiguracja stref (dla zaznaczonych):</label>\n                    <div id="zones-list-bulk"></div>\n                    <button type="button" class="btn btn-sm btn-secondary add-zone-btn" data-zone-list="zones-list-bulk" onclick="addZoneRow('zones-list-bulk')">+ Dodaj Strefę (Wspólna)</button>\n                </div>\n\n                <div style="text-align:right; margin-top:15px; padding-top:10px; border-top:1px solid var(--border-color, #444); display:flex; justify-content:flex-end; align-items:center; gap:10px;">\n                    <span id="bulk-msg" style="font-size:0.9em; color: #4caf50; opacity:0; transition:opacity 0.3s;"></span>\n                    <button type="button" id="apply-bulk-btn" class="btn btn-primary">Zastosuj zmiany</button>\n                </div>\n            </div>\n        `),
-            d.appendChild(a),
-            window.addZoneRow("zones-list-bulk"),
-            t.querySelectorAll(".day-tab").forEach((e) => {
-                e.addEventListener("click", (e) => {
-                    const n = e.target.dataset.day;
-                    (t.querySelectorAll(".day-tab").forEach((e) => e.classList.remove("active")),
-                        e.target.classList.add("active"),
-                        t.querySelectorAll(".varx-day-group").forEach((e) => {
-                            e.dataset.day === n
-                                ? e.classList.remove("hidden")
-                                : e.classList.add("hidden");
-                        }));
-                });
-            }),
-            t.querySelector('.day-tab[data-day="pon"]').classList.add("active"),
-            document.getElementById("apply-bulk-btn").addEventListener("click", applyBulkZones));
+                <label for="fixed-price">Średnia cena za kWh (zł)</label>
+                <input type="number" id="fixed-price" min="0" max="${LIMITS.priceMax}" step="any" value="${escapeHtml(values.price)}" placeholder="np. 1,18" aria-describedby="fixed-price-error">
+                <p class="field-error hidden" id="fixed-price-error"></p>
+            </div>`;
+        validateTariffForm();
+        return;
     }
+    if (type === "variable") {
+        area.innerHTML = zoneFieldset("zones-list", `Strefy czasowe (maks. ${LIMITS.zonesMax})`, "Dodaj strefę");
+        values.zones.forEach((z) => addZoneRow("zones-list", z));
+        validateList("zones-list");
+        return;
+    }
+    // ZmiennaX: one tab per day and a tab for editing several days at once
+    const tab = (day, label, extra = "") =>
+        `<button type="button" role="tab" class="day-tab${extra}" id="day-tab-${day}" data-day="${day}" aria-controls="varx-${day}" aria-selected="false" tabindex="-1"${
+            DAY_NAMES[day] ? ` title="${DAY_NAMES[day]}"` : ""
+        }>${label}<span class="sr-only tab-state"></span></button>`;
+    const dayPanel = (d) => `
+        <section class="varx-day-group hidden" id="varx-${d}" role="tabpanel" aria-labelledby="day-tab-${d}" data-day="${d}">
+            <h3 class="varx-title">${DAY_NAMES[d]}</h3>
+            ${zoneFieldset(`zones-list-${d}`, `Strefy czasowe (maks. ${LIMITS.zonesMax})`, `Dodaj strefę (${d.toUpperCase()})`)}
+        </section>`;
+    const bulkDays = DAYS.map(
+        (d, k) =>
+            `<span class="bulk-day"><input type="checkbox" id="bulk-d-${k}" class="bulk-day-check" value="${d}" checked><label for="bulk-d-${k}">${d.toUpperCase()}</label></span>`,
+    ).join("");
+    area.innerHTML = `
+        <div class="day-tabs-nav" role="tablist" aria-label="Dzień tygodnia">
+            ${DAYS.map((d) => tab(d, d.toUpperCase())).join("")}
+            ${tab("bulk", "Wszystkie dni", " day-tab-bulk")}
+        </div>
+        <div id="varx-content">
+            ${DAYS.map(dayPanel).join("")}
+            <section class="varx-day-group hidden" id="varx-bulk" role="tabpanel" aria-labelledby="day-tab-bulk" data-day="bulk" data-submit="apply-bulk-btn">
+                <div class="bulk-panel">
+                    <h3 class="varx-title">Edycja zbiorcza</h3>
+                    <fieldset class="bulk-days">
+                        <legend>Zastosuj do dni:</legend>
+                        <div class="bulk-day-list">${bulkDays}</div>
+                    </fieldset>
+                    ${zoneFieldset("zones-list-bulk", `Strefy dla zaznaczonych dni (maks. ${LIMITS.zonesMax})`, "Dodaj strefę")}
+                    <div class="bulk-actions">
+                        <p id="bulk-msg" class="bulk-msg" role="status"></p>
+                        <button type="button" id="apply-bulk-btn" class="btn btn-primary">Zastosuj zmiany</button>
+                    </div>
+                </div>
+            </section>
+        </div>`;
+    DAYS.forEach((d) => {
+        (values.days[d] || []).forEach((z) => addZoneRow(`zones-list-${d}`, z));
+        validateList(`zones-list-${d}`);
+    });
+    addZoneRow("zones-list-bulk");
+    selectDayTab("pon");
+}
+
+// Tabs of ZmiennaX: click, or the arrow keys / Home / End on the focused tab (the tab is opened
+// as soon as it gets the focus).
+function selectDayTab(day, focus = false) {
+    const area = byId("tariff-config-area");
+    area.querySelectorAll(".day-tab").forEach((t) => {
+        const on = t.dataset.day === day;
+        t.classList.toggle("active", on);
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        if (on && focus) t.focus();
+    });
+    area.querySelectorAll(".varx-day-group").forEach((g) => g.classList.toggle("hidden", g.dataset.day !== day));
+}
+
+function onDayTabKey(e) {
+    const tab = isElement(e.target) && e.target.closest(".day-tab");
+    if (!tab) return;
+    const tabs = Array.from(byId("tariff-config-area").querySelectorAll(".day-tab")),
+        i = tabs.indexOf(tab);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    selectDayTab(tabs[(to + tabs.length) % tabs.length].dataset.day, true);
+}
+
+function onTariffAreaClick(e) {
+    const t = isElement(e.target) ? e.target : null;
+    if (!t) return;
+    const add = t.closest(".add-zone-btn");
+    if (add) {
+        const row = addZoneRow(add.dataset.zoneList);
+        row && row.querySelector(".z-from").focus();
+        return;
+    }
+    const del = t.closest(".zone-del-btn");
+    if (del) return void removeRow(del.closest(".zone-row"));
+    const tab = t.closest(".day-tab");
+    if (tab) return void selectDayTab(tab.dataset.day);
+    if (t.closest("#apply-bulk-btn")) applyBulkZones();
 }
 
 function bulkMessage(text, ok) {
-    const e = document.getElementById("bulk-msg");
-    ((e.textContent = text),
-        (e.style.color = ok ? "#4caf50" : "#ff7b72"),
-        (e.style.opacity = "1"),
-        setTimeout(() => {
-            e.style.opacity = "0";
-        }, 3e3));
+    const el = byId("bulk-msg");
+    el.textContent = text;
+    el.classList.toggle("ok", ok);
+    el.classList.toggle("error", !ok);
 }
 
 // "Zastosuj zmiany" of the ZmiennaX bulk tab: the common zones are copied to the chosen days only
 // if they are valid (whole day covered, no 0 h zone, every price set).
 function applyBulkZones() {
+    const list = byId("zones-list-bulk");
     const zones = readZones("zones-list-bulk"),
         problems = zoneProblems(zones).messages;
-    if (problems.length) return (validateAllCollisions("zones-list-bulk"), bulkMessage(`Nie zastosowano: ${sentence(problems[0])}`, !1));
-    const days = Array.from(document.querySelectorAll(".bulk-day-check:checked")).map((e) => e.value);
-    if (0 === days.length) return bulkMessage("Wybierz przynajmniej jeden dzień.", !1);
+    if (problems.length) {
+        list.dataset.shown = "1";
+        rowsOf(list).forEach((r) => (r.dataset.shown = "1"));
+        quietly(() => validateList("zones-list-bulk"));
+        bulkMessage(`Nie zastosowano: ${sentence(problems[0])}`, false);
+        return;
+    }
+    const days = Array.from(document.querySelectorAll(".bulk-day-check:checked")).map((c) => c.value);
+    if (!days.length) return void bulkMessage("Wybierz przynajmniej jeden dzień.", false);
     days.forEach((d) => {
-        document.getElementById(`zones-list-${d}`).innerHTML = "";
+        byId(`zones-list-${d}`).replaceChildren();
         zones.forEach((z) => addZoneRow(`zones-list-${d}`, z));
-        validateAllCollisions(`zones-list-${d}`);
+        validateList(`zones-list-${d}`);
     });
-    bulkMessage(`Zaktualizowano dni: ${days.map((e) => e.toUpperCase()).join(", ")}`, !0);
+    bulkMessage(`Zaktualizowano dni: ${days.map((d) => d.toUpperCase()).join(", ")}`, true);
 }
 
-function addZoneRow(e, t = null) {
-    const n = document.getElementById(e);
-    if (!n || n.querySelectorAll(".zone-row").length >= LIMITS.zonesMax) return;
-    const d = document.createElement("div");
-    ((d.className = "variable-zone-row zone-row"),
-        (d.innerHTML = `\n        <input type="time" class="z-from" value="${t ? escapeHtml(t.from) : "00:00"}">\n        <span>-</span>\n        <input type="time" class="z-to" value="${t ? escapeHtml(t.to) : "00:00"}">\n        <input type="number" class="z-price" min="0" max="${LIMITS.priceMax}" step="any" value="${t ? escapeHtml(t.price) : ""}" placeholder="Cena" style="width:80px">\n        <button type="button" class="btn-icon zone-del-btn">✕</button>\n    `),
-        d.querySelectorAll("input").forEach((t) => {
-            t.addEventListener("input", () => validateAllCollisions(e));
-        }),
-        n.appendChild(d),
-        validateAllCollisions(e));
+// Accessible names of the rows of a list: "Strefa 2: od", "Usuń strefę 2", "Przedział 1: do", …
+function rowLabels(listId, n) {
+    if (listId === "schedule-list") return { name: `Przedział ${n}`, del: `Usuń przedział ${n}`, days: `Dni tygodnia — przedział ${n}` };
+    if (listId === "zones-list-bulk") return { name: `Wspólna strefa ${n}`, del: `Usuń wspólną strefę ${n}` };
+    const day = listId.slice("zones-list-".length);
+    return DAY_NAMES[day]
+        ? { name: `${day.toUpperCase()}, strefa ${n}`, del: `Usuń strefę ${n} (${day.toUpperCase()})` }
+        : { name: `Strefa ${n}`, del: `Usuń strefę ${n}` };
 }
-window.addZoneRow = addZoneRow;
 
-export function openTariffModal(e = null) {
-    const type = e && TARIFF_TYPES.includes(e.type) ? e.type : "fixed";
-    tariffDialog = { saved: e, drafts: {}, type };
+function renumberRows(list) {
+    rowsOf(list).forEach((row, i) => {
+        const l = rowLabels(list.id, i + 1);
+        const set = (sel, label) => row.querySelector(sel) && row.querySelector(sel).setAttribute("aria-label", label);
+        set(".z-from, .s-from", `${l.name}: od`);
+        set(".z-to, .s-to", `${l.name}: do`);
+        set(".z-price", `${l.name}: cena (zł/kWh)`);
+        set(".row-del", l.del);
+        const legend = row.querySelector(".day-selector legend");
+        if (legend) legend.textContent = l.days;
+    });
+}
+
+let zoneSeq = 0;
+// A zone row; a new empty list starts with the whole day (00:00–00:00), further new rows start
+// empty, so they do not overlap the zones already there.
+function addZoneRow(listId, zone = null) {
+    const list = byId(listId);
+    if (!list || rowsOf(list).length >= LIMITS.zonesMax) return null;
+    const first = rowsOf(list).length === 0;
+    const v = zone || { from: first ? "00:00" : "", to: first ? "00:00" : "", price: "" };
+    const err = `zone-err-${++zoneSeq}`;
+    const row = document.createElement("div");
+    row.className = "variable-zone-row zone-row";
+    row.innerHTML = `
+        <div class="row-fields">
+            <input type="time" class="z-from" value="${escapeHtml(v.from)}" aria-describedby="${err}">
+            <span class="row-dash" aria-hidden="true">–</span>
+            <input type="time" class="z-to" value="${escapeHtml(v.to)}" aria-describedby="${err}">
+            <span class="price-field">
+                <input type="number" class="z-price" min="0" max="${LIMITS.priceMax}" step="any" value="${escapeHtml(v.price)}" placeholder="cena" aria-describedby="${err}">
+                <span class="unit" aria-hidden="true">zł/kWh</span>
+            </span>
+            <button type="button" class="row-del zone-del-btn"><span aria-hidden="true">✕</span></button>
+        </div>
+        <p class="row-error field-error hidden" id="${err}"></p>`;
+    list.append(row);
+    renumberRows(list);
+    validateList(listId);
+    return row;
+}
+
+// Removes a zone or schedule row; the focus moves to the row that took its place (or the add button).
+function removeRow(row) {
+    if (!row || !row.parentElement) return;
+    const list = row.parentElement,
+        before = rowsOf(list),
+        i = before.indexOf(row),
+        hadFocus = row.contains(document.activeElement);
+    row.remove();
+    list.dataset.shown = "1"; // removing a row is a change of the list
+    renumberRows(list);
+    validateForList(list.id);
+    if (!hadFocus) return;
+    const rest = rowsOf(list),
+        next = rest[i] || rest[i - 1];
+    const add = list.id === "schedule-list" ? byId("add-schedule-btn") : document.querySelector(`[data-zone-list="${list.id}"]`);
+    (next ? next.querySelector(".row-del") : add).focus();
+}
+
+export function openTariffModal(saved = null, { firstRun = false } = {}) {
+    const type = saved && TARIFF_TYPES.includes(saved.type) ? saved.type : "fixed";
+    tariffDialog = { saved, drafts: {}, type };
+    const dlg = byId("tariff-modal");
+    delete dlg.dataset.submitted;
+    // first run: the default tariff is already in use; closing the dialog in any way keeps it
+    byId("tariff-first-run").classList.toggle("hidden", !firstRun);
+    dlg.setAttribute("aria-describedby", firstRun ? "tariff-modal-desc tariff-first-run" : "tariff-modal-desc");
+    byId("cancel-tariff-btn").textContent = firstRun ? "Zostaw domyślną" : "Anuluj";
+    byId("save-tariff-btn").textContent = firstRun ? "Zapisz i przejdź dalej" : "Zapisz";
     hideTariffError();
-    (document.getElementById("modal-container").classList.remove("hidden"),
-        document.getElementById("tariff-modal").classList.remove("hidden"),
-        setActiveTypeButton(type),
-        populateTariffConfig(type));
+    setActiveTypeButton(type);
+    populateTariffConfig(type);
+    openDialog("tariff-modal", {
+        initial: () => document.querySelector('.tariff-opt[aria-pressed="true"]'),
+        returnTo: () => byId("edit-tariff-btn"),
+    });
 }
 
-export function openDeviceModal(e = null) {
-    ((document.getElementById("schedule-list").innerHTML = ""),
-        (document.getElementById("device-modal-title").textContent = e
-            ? "Edytuj Urządzenie"
-            : "Dodaj Urządzenie"),
-        (document.getElementById("save-device-btn").dataset.editId = e ? e.id : ""));
-    const t = document.getElementById("dev-name"),
-        n = document.getElementById("dev-power"),
-        d = document.getElementById("dev-qty");
-    (e
-        ? ((t.value = e.name),
-          (n.value = e.power),
-          (d.value = e.qty),
-          e.schedule.forEach((e) => addScheduleRow(e)))
-        : ((t.value = ""), (n.value = ""), (d.value = 1), addScheduleRow()),
-        validateAllCollisions("schedule-list"),
-        [t, n, d].forEach((e) => {
-            const t = e.cloneNode(!0);
-            e.parentNode.replaceChild(t, e);
-        }));
-    ([
-        document.getElementById("dev-name"),
-        document.getElementById("dev-power"),
-        document.getElementById("dev-qty"),
-    ].forEach((e) => {
-        e.addEventListener("input", () => validateDeviceForm());
-    }),
-        setTimeout(() => {
-            validateDeviceForm();
-        }, 50),
-        document.getElementById("modal-container").classList.remove("hidden"),
-        document.getElementById("device-modal").classList.remove("hidden"));
+// ---------------------------------------------------------------------------------------------
+// Device dialog
+// ---------------------------------------------------------------------------------------------
+const DEVICE_FIELDS = ["dev-name", "dev-power", "dev-qty"];
+
+export function openDeviceModal(device = null) {
+    const dlg = byId("device-modal");
+    delete dlg.dataset.submitted;
+    byId("device-modal-title").textContent = device ? "Edytuj urządzenie" : "Dodaj urządzenie";
+    byId("save-device-btn").dataset.editId = device ? device.id : "";
+    byId("dev-name").value = device ? device.name : "";
+    byId("dev-power").value = device ? device.power : "";
+    byId("dev-qty").value = device ? device.qty : 1;
+    DEVICE_FIELDS.forEach((id) => resetHost(byId(id)));
+    const list = byId("schedule-list");
+    list.replaceChildren();
+    resetHost(list);
+    hideDeviceError();
+    if (device) device.schedule.forEach((s) => addScheduleRow(s));
+    else addScheduleRow();
+    validateDeviceForm();
+    openDialog("device-modal", { initial: "#dev-name" });
 }
 
 function readScheduleRow(row) {
@@ -348,184 +437,458 @@ function readScheduleRow(row) {
 // The device form as typed: { name, power, qty, schedule: [{ from, to, days }] }.
 export function collectDeviceForm() {
     return {
-        name: document.getElementById("dev-name").value,
-        power: document.getElementById("dev-power").value,
-        qty: document.getElementById("dev-qty").value,
-        schedule: Array.from(document.querySelectorAll("#schedule-list .schedule-row")).map(readScheduleRow),
+        name: byId("dev-name").value,
+        power: byId("dev-power").value,
+        qty: byId("dev-qty").value,
+        schedule: rowsOf(byId("schedule-list")).map(readScheduleRow),
     };
 }
 
-// Checks the device form with the shared rules, marks the fields and shows the messages.
-export function validateDeviceForm() {
-    const r = checkDeviceForm(collectDeviceForm());
-    [
-        ["dev-name", r.fields.name],
-        ["dev-power", r.fields.power],
-        ["dev-qty", r.fields.qty],
-    ].forEach(([id, err]) => document.getElementById(id).classList.toggle("input-error", !!err));
-    validateAllCollisions("schedule-list");
-    const l = [r.fields.name, r.fields.power, r.fields.qty].filter(Boolean);
-    updateValidationMsg(document.querySelector("#device-modal .modal-body"), l.length > 0, l);
-    return null !== r.device;
+// Checks the device form with the shared rules and updates the messages. submit: a save attempt —
+// every message is shown and the focus moves to the first field to correct. Returns true if valid.
+export function validateDeviceForm({ submit = false } = {}) {
+    const dlg = byId("device-modal");
+    if (submit) dlg.dataset.submitted = "1";
+    const run = () => {
+        const r = checkDeviceForm(collectDeviceForm());
+        fieldMessage(byId("dev-name"), r.fields.name);
+        fieldMessage(byId("dev-power"), r.fields.power);
+        fieldMessage(byId("dev-qty"), r.fields.qty);
+        validateList("schedule-list");
+        return r.device !== null;
+    };
+    const ok = submit ? quietly(run) : run();
+    if (submit && !ok) focusFirstInvalid(dlg);
+    return ok;
 }
 
-// A save error that is not about a single field (e.g. too many devices).
+function hideDeviceError() {
+    const box = byId("device-form-error");
+    box.replaceChildren();
+    box.classList.add("hidden");
+}
+
+// A save error that is not about a single field (e.g. too many devices, storage), above the buttons.
 export function showDeviceError(message) {
-    updateValidationMsg(document.querySelector("#device-modal .modal-body"), !0, [message]);
+    const box = byId("device-form-error");
+    box.replaceChildren(warnIcon(), document.createTextNode(message));
+    box.classList.remove("hidden");
 }
 
 let rowSeq = 0; // unique ids for the weekday checkboxes of every schedule row
-function addScheduleRow(e = null) {
-    const t = document.getElementById("schedule-list");
-    if (t.querySelectorAll(".schedule-row").length >= LIMITS.schedulesMax) return;
-    const n = document.createElement("div");
-    n.className = "schedule-row";
-    const row = ++rowSeq,
-        // first row defaults to the whole week; further rows start unchecked so
-        // they don't instantly collide with existing schedules
-        a = e ? e.days : t.querySelectorAll(".schedule-row").length > 0 ? [] : DAYS,
-        o = DAYS.map(
-            (e, t) =>
-                `\n        <input type="checkbox" id="cb-${row}-${t}" class="day-check" value="${e}" ${a.includes(e) ? "checked" : ""}>\n        <label for="cb-${row}-${t}" class="day-label">${e}</label>\n    `,
-        ).join("");
-    n.innerHTML = `\n        <div style="flex:1">\n            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">\n                <input type="time" class="s-from" value="${e ? escapeHtml(e.from) : "00:00"}">\n                <span>-</span>\n                <input type="time" class="s-to" value="${e ? escapeHtml(e.to) : "00:00"}">\n                <button type="button" class="btn-icon schedule-del-btn">✕</button>\n            </div>\n            <div class="day-selector">\n                ${o}\n            </div>\n        </div>\n    `;
-    (n.querySelectorAll('input[type="checkbox"]').forEach((e) => {
-        e.addEventListener("change", () => {
-            validateAllCollisions("schedule-list");
-        });
-    }),
-        n.querySelectorAll('input[type="time"]').forEach((e) => {
-            e.addEventListener("input", () => {
-                validateAllCollisions("schedule-list");
-            });
-        }),
-        t.appendChild(n),
-        validateAllCollisions("schedule-list"));
+// A schedule row; the first row of a new device covers the whole week all day, further new rows
+// start empty (no times, no days), so they do not collide with the rows already there.
+function addScheduleRow(s = null) {
+    const list = byId("schedule-list");
+    const count = rowsOf(list).length;
+    if (count >= LIMITS.schedulesMax) return null;
+    const id = ++rowSeq,
+        err = `sch-err-${id}`,
+        days = s ? s.days : count > 0 ? [] : DAYS,
+        from = s ? s.from : count > 0 ? "" : "00:00",
+        to = s ? s.to : count > 0 ? "" : "00:00";
+    const chips = DAYS.map(
+        (d, k) =>
+            `<span class="day-chip"><input type="checkbox" id="cb-${id}-${k}" class="day-check" value="${d}"${days.includes(d) ? " checked" : ""} aria-describedby="${err}"><label for="cb-${id}-${k}" class="day-label">${d}</label></span>`,
+    ).join("");
+    const row = document.createElement("div");
+    row.className = "schedule-row";
+    row.innerHTML = `
+        <div class="row-fields">
+            <input type="time" class="s-from" value="${escapeHtml(from)}" aria-describedby="${err}">
+            <span class="row-dash" aria-hidden="true">–</span>
+            <input type="time" class="s-to" value="${escapeHtml(to)}" aria-describedby="${err}">
+            <button type="button" class="row-del schedule-del-btn"><span aria-hidden="true">✕</span></button>
+        </div>
+        <fieldset class="day-selector"><legend class="sr-only"></legend>${chips}</fieldset>
+        <p class="row-error field-error hidden" id="${err}"></p>`;
+    list.append(row);
+    renumberRows(list);
+    validateList("schedule-list");
+    return row;
 }
 
-// stats[i]: the figures of devices[i] from computeTotals (one engine run per refresh); t: the period.
-export function renderDeviceList(devices, stats, t = null) {
-    const n = document.getElementById("device-list");
-    n.innerHTML = devices.length ? "" : '<div class="empty-state">Brak urządzeń.</div>';
-    devices.forEach((e, idx) => {
-        const a = stats[idx];
-        // per unit; "month*" is the whole period: 30 days, the month or the custom range
-        const i = t ? ("range" === t.type ? "Okres:" : "Miesiąc:") : "30 dni:",
-            o = a.monthKw / e.qty,
-            l = a.monthCost / e.qty;
-        const r = e.schedule
-                .map((e) => {
-                    const t =
-                        7 === e.days.length
-                            ? "Codziennie"
-                            : e.days.map((e) => e.toUpperCase()).join(", ");
-                    let n = `${e.from} - ${e.to}`;
-                    return (
-                        "00:00" === e.from && "00:00" === e.to && (n = "Cała doba"),
-                        `<div class="sch-item">${escapeHtml(t)}: ${escapeHtml(n)}</div>`
-                    );
-                })
-                .join(""),
-            m = document.createElement("div");
-        m.className = "device-item";
-        const finRow = (label, kwh, cost, { total = false, muted = false } = {}) => {
-            const wrap = (txt) => (total ? `<strong>${txt}</strong>` : txt);
-            return `
-                <div class="fin-row${total ? " total" : ""}">
-                    <span class="fin-label${muted ? " text-muted" : ""}">${escapeHtml(label)}</span>
-                    <span class="fin-val nowrap">${wrap(escapeHtml(formatKwh(kwh)))}</span>
-                    <span class="fin-val fin-price nowrap">${wrap(escapeHtml(formatMoney(cost)))}</span>
-                </div>`;
-        };
-        // With a single unit the "1 szt" row IS the total, so it takes the
-        // brighter/bold total styling instead of the muted per-unit look.
-        const finRows =
-            e.qty > 1
-                ? finRow("1 szt:", o, l, { muted: true }) +
-                  finRow(`Razem (${formatInteger(e.qty)}):`, a.monthKw, a.monthCost, { total: true })
-                : finRow("1 szt:", o, l, { total: true });
-        let u = `
-            <div class="dev-financials">
-                <div class="fin-header">
-                    Podsumowanie urządzenia (${i.replace(":", "")}):
-                </div>
-                ${finRows}
-            </div>
-        `;
-        ((m.innerHTML = `\n            <div class="dev-info">\n                <h4>${escapeHtml(e.name)}</h4>\n                <div class="dev-meta">${escapeHtml(formatPower(e.power))} × ${escapeHtml(formatInteger(e.qty))} szt. | ${e.schedule.length} harmonogramów</div>\n                <div class="dev-schedule-list" style="margin-top: 6px;">\n                    ${r}\n                </div>\n            </div>\n\n            ${u}\n\n            <div class="dev-actions non-printable">\n                <button class="btn btn-sm btn-secondary edit-btn">Edytuj</button>\n                <button class="btn btn-sm btn-danger del-btn">Usuń</button>\n            </div>\n        `),
-            m.querySelector(".edit-btn").addEventListener("click", () => openDeviceModal(e)),
-            m.querySelector(".del-btn").addEventListener("click", () => {
-                pendingDeleteId = e.id;
-                const t = document.getElementById("delete-device-modal");
-                ((document.getElementById("delete-device-name").textContent = e.name),
-                    document.getElementById("modal-container").classList.remove("hidden"),
-                    t.classList.remove("hidden"));
-            }),
-            n.appendChild(m));
+// ---------------------------------------------------------------------------------------------
+// Validation messages. Each message sits next to what it is about: under its field, inside its
+// row, or under its list (gaps between zones, no time window). A message appears once the field
+// or row was changed and left, or after a save attempt, and goes away as soon as the value is
+// fixed. While a mouse button is held down nothing new appears, so a button being clicked never
+// moves from under the pointer. Messages shown while editing are also read out by screen readers
+// (the dialog's live region); the fields carry aria-invalid and aria-describedby.
+// ---------------------------------------------------------------------------------------------
+const ROW_MESSAGES = new Set([MSG.timeEmpty, MSG.timeBad, MSG.zero, MSG.price]);
+const FIELD_IDS = new Set([...DEVICE_FIELDS, "fixed-price"]);
+
+let quiet = false; // a save attempt: the focus moves to the first problem instead of announcements
+function quietly(fn) {
+    const was = quiet;
+    quiet = true;
+    try {
+        return fn();
+    } finally {
+        quiet = was;
+    }
+}
+
+function warnIcon() {
+    const i = document.createElement("span");
+    i.className = "msg-icon";
+    i.setAttribute("aria-hidden", "true");
+    i.textContent = "⚠";
+    return i;
+}
+
+// A message element of another dialog (period, profile name): the text with the warning sign, or
+// hidden when the text is empty.
+export function putMessage(el, text) {
+    if (text) el.replaceChildren(warnIcon(), document.createTextNode(text));
+    else el.replaceChildren();
+    el.classList.toggle("hidden", !text);
+}
+
+function announce(from, text) {
+    const modal = from.closest(".modal");
+    const live = modal && modal.querySelector(".dialog-live");
+    if (!live) return;
+    live.pending = [...(live.pending || []), text];
+    clearTimeout(live.timer);
+    live.timer = setTimeout(() => {
+        const say = live.pending.join(" ");
+        live.pending = [];
+        // a repeated text is changed slightly, so it is read again
+        live.textContent = live.textContent === say ? say + "\xa0" : say;
+    }, 400);
+}
+
+function setMessage(el, text) {
+    if (!el || (el.dataset.text || "") === text) return;
+    el.dataset.text = text;
+    if (text) {
+        el.replaceChildren(warnIcon(), document.createTextNode(text));
+        if (!quiet) announce(el, text);
+    } else el.replaceChildren();
+    el.classList.toggle("hidden", !text);
+}
+
+const isShownHost = (host) => host.dataset.shown === "1" || !!host.closest("[data-submitted]");
+
+function resetHost(host) {
+    delete host.dataset.shown;
+    delete host.dataset.dirty;
+}
+
+function markInvalid(input, on) {
+    input.classList.toggle("input-error", on);
+    if (on) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+}
+
+function fieldMessage(input, text) {
+    const show = text && isShownHost(input) ? text : "";
+    setMessage(byId(`${input.id}-error`), show);
+    markInvalid(input, !!show);
+}
+
+const isBadTime = (v) => typeof v === "string" && v !== "" && parseTime(v) === null;
+const timeProblem = (v) => (isBadTime(v.from) || isBadTime(v.to) ? MSG.timeBad : MSG.timeEmpty);
+
+function zoneRowProblem(v, f) {
+    const parts = [];
+    if (f.time) parts.push(timeProblem(v));
+    if (f.zero) parts.push(MSG.zero);
+    if (f.price) parts.push(MSG.price);
+    if (f.overlap) parts.push("strefa nakłada się na inną strefę");
+    return { text: parts.map(sentence).join(" "), times: f.time || f.zero || f.overlap, price: f.price, days: false };
+}
+
+function scheduleRowProblem(v, f, conflicts, i) {
+    const parts = [];
+    if (f.time) parts.push(timeProblem(v));
+    if (f.zero) parts.push(MSG.zero);
+    if (f.days) parts.push("zaznacz co najmniej jeden dzień tygodnia");
+    if (f.conflict) {
+        const c = conflicts.find((x) => x.a === i || x.b === i);
+        if (c) parts.push(`nakłada się na przedział ${(c.a === i ? c.b : c.a) + 1} (${c.day} ${c.from}–${c.to})`);
+        else parts.push("nakłada się na inny przedział");
+    }
+    return { text: parts.map(sentence).join(" "), times: f.time || f.zero || f.conflict, price: false, days: f.days };
+}
+
+function rowMessage(row, p) {
+    const show = isShownHost(row);
+    setMessage(row.querySelector(".row-error"), show ? p.text : "");
+    row.querySelectorAll(".z-from, .z-to, .s-from, .s-to").forEach((i) => markInvalid(i, show && p.times));
+    row.querySelectorAll(".z-price").forEach((i) => markInvalid(i, show && p.price));
+    row.querySelectorAll(".day-check").forEach((i) => markInvalid(i, show && p.days));
+    const days = row.querySelector(".day-selector");
+    if (days) days.classList.toggle("has-error", show && p.days);
+}
+
+// Live check of one zone list or of the schedule list (same rules as saving and the import).
+// Returns true when the list has no problem.
+function validateList(listId) {
+    const list = byId(listId);
+    if (!list) return true;
+    const rows = rowsOf(list);
+    let problems, listMessages;
+    if (listId.startsWith("zones-list")) {
+        const values = rows.map(readZoneRow),
+            r = zoneProblems(values);
+        problems = rows.map((row, i) => zoneRowProblem(values[i], r.flags[i]));
+        listMessages = r.messages.filter((m) => !ROW_MESSAGES.has(m));
+        document.querySelectorAll(`[data-zone-list="${listId}"]`).forEach((b) => (b.disabled = rows.length >= LIMITS.zonesMax));
+    } else {
+        const values = rows.map(readScheduleRow),
+            r = scheduleProblems(values);
+        problems = rows.map((row, i) => scheduleRowProblem(values[i], r.flags[i], r.conflicts, i));
+        listMessages = rows.length ? [] : [MSG.noSchedule];
+        byId("add-schedule-btn").disabled = rows.length >= LIMITS.schedulesMax;
+    }
+    rows.forEach((row, i) => rowMessage(row, problems[i]));
+    setMessage(byId(`${listId}-error`), isShownHost(list) ? listMessages.map(sentence).join(" ") : "");
+    const ok = !listMessages.length && problems.every((p) => !p.text);
+    markDayTab(listId, list, ok);
+    return ok;
+}
+
+// ZmiennaX: a tab whose day has a shown problem is marked (also for screen readers).
+function markDayTab(listId, list, ok) {
+    const day = listId.slice("zones-list-".length);
+    const tab = byId(`day-tab-${day}`);
+    if (!tab || listId === "zones-list") return;
+    const bad = !ok && (isShownHost(list) || rowsOf(list).some(isShownHost));
+    tab.classList.toggle("has-error", bad);
+    tab.querySelector(".tab-state").textContent = bad ? " — błąd" : "";
+}
+
+function validateTariffForm() {
+    const type = tariffDialog.type;
+    if (type === "fixed") {
+        const p = byId("fixed-price");
+        if (p) fieldMessage(p, checkPrice(p.value).error ? sentence(MSG.price) : "");
+    } else if (type === "variable") validateList("zones-list");
+    else {
+        DAYS.forEach((d) => validateList(`zones-list-${d}`));
+        validateList("zones-list-bulk");
+    }
+    // the reason of a refused save goes away once the form is right
+    const box = byId("modal-error-box");
+    if (box && box.style.display !== "none" && box.textContent && !checkTariffBlock(type, readTariffBlock(type)).message) hideTariffError();
+}
+
+function validateForList(listId) {
+    if (listId === "schedule-list") validateDeviceForm();
+    else validateTariffForm();
+}
+
+function focusFirstInvalid(root) {
+    const el = Array.from(root.querySelectorAll('[aria-invalid="true"]')).find((x) => !x.closest(".hidden"));
+    if (el) return void el.focus();
+    // a problem of a list as a whole (e.g. a gap between zones, no time window): its add button
+    const msg = Array.from(root.querySelectorAll(".list-error")).find((m) => m.textContent && !m.closest(".hidden"));
+    const fieldset = msg && msg.closest("fieldset, .schedule-section");
+    const target = fieldset && fieldset.querySelector(".z-from, .s-from, .add-zone-btn:not(:disabled), #add-schedule-btn:not(:disabled)");
+    if (target) target.focus();
+}
+
+// Where a message belongs: a row of a list, or one of the single fields.
+function hostOf(target) {
+    if (!isElement(target)) return null;
+    return target.closest(".zone-row, .schedule-row") || (FIELD_IDS.has(target.id) ? target : null);
+}
+
+// The mouse button is down: new messages wait until the click is over.
+let pointerDown = false;
+const afterPointer = [];
+function runAfterPointer() {
+    pointerDown = false;
+    afterPointer.splice(0).forEach((fn) => fn());
+}
+
+function setupValidation() {
+    document.addEventListener("pointerdown", () => (pointerDown = true), true);
+    document.addEventListener("pointerup", () => setTimeout(runAfterPointer, 0), true);
+    document.addEventListener("pointercancel", () => setTimeout(runAfterPointer, 0), true);
+    for (const [dlg, revalidate] of [
+        [byId("device-modal"), () => validateDeviceForm()],
+        [byId("tariff-modal"), () => validateTariffForm()],
+    ]) {
+        dlg.addEventListener("input", (e) => {
+            const host = hostOf(e.target);
+            if (host) host.dataset.dirty = "1";
+            if (host || (isElement(e.target) && e.target.closest(".day-selector"))) revalidate();
+            if (isElement(e.target) && e.target.closest("#varx-bulk")) bulkMessage("", true);
+        });
+        dlg.addEventListener("change", (e) => {
+            const host = hostOf(e.target);
+            if (!host) return;
+            host.dataset.dirty = "1";
+            revalidate();
+        });
+        // leaving a changed field or row shows its messages
+        dlg.addEventListener("focusout", (e) => {
+            const host = hostOf(e.target);
+            if (!host || host.dataset.dirty !== "1" || host.contains(e.relatedTarget)) return;
+            const show = () => {
+                if (!host.isConnected) return;
+                host.dataset.shown = "1";
+                const list = host.parentElement && rowsOf(host.parentElement).includes(host) ? host.parentElement : null;
+                if (list) list.dataset.shown = "1";
+                revalidate();
+            };
+            pointerDown ? afterPointer.push(show) : show();
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Device list and summary
+// ---------------------------------------------------------------------------------------------
+const SCHEDULE_FORMS = ["przedział godzin", "przedziały godzin", "przedziałów godzin"];
+
+function scheduleLine(s) {
+    const days = s.days.length === 7 ? "Codziennie" : s.days.map((d) => d.toUpperCase()).join(", ");
+    const hours = s.from === "00:00" && s.to === "00:00" ? "cała doba" : `${s.from}–${s.to}`;
+    return `${days}: ${hours}`;
+}
+
+function askDelete(device, idx) {
+    pendingDeleteId = device.id;
+    byId("delete-device-name").textContent = device.name;
+    openDialog("delete-device-modal", {
+        initial: "#cancel-delete-btn",
+        // after deleting: the device that took its place, else the one before, else "Dodaj urządzenie"
+        returnTo: () => {
+            const rows = document.querySelectorAll("#device-list .device-item"),
+                row = rows[idx] || rows[idx - 1];
+            return row ? row.querySelector(".del-btn") : byId("add-device-btn");
+        },
     });
+}
+
+// stats[i]: the figures of devices[i] from computeTotals (one engine run per refresh); period: the period.
+export function renderDeviceList(devices, stats, period = null) {
+    const host = byId("device-list");
+    redrawKeepingFocus(host, () => drawDeviceList(host, devices, stats, period));
+}
+
+function drawDeviceList(host, devices, stats, period) {
+    if (!devices.length) {
+        const p = document.createElement("p");
+        p.className = "empty-state";
+        p.textContent = EMPTY_LIST;
+        host.replaceChildren(p);
+        return;
+    }
+    // "month*" is the whole period: 30 days, the month or the custom range
+    const periodName = period ? (period.type === "range" ? "okres" : "miesiąc") : "30 dni";
+    const ul = document.createElement("ul");
+    ul.className = "device-items";
+    ul.setAttribute("role", "list");
+    devices.forEach((d, idx) => {
+        const s = stats[idx],
+            name = escapeHtml(d.name),
+            count = d.schedule.length;
+        const finRow = (label, kwh, cost, total) => `
+                <div class="fin-row${total ? " total" : ""}">
+                    <span class="fin-label">${escapeHtml(label)}</span>
+                    <span class="fin-val">${escapeHtml(formatKwh(kwh))}</span>
+                    <span class="fin-val fin-price">${escapeHtml(formatMoney(cost))}</span>
+                </div>`;
+        // with a single unit the "1 szt." row IS the total and takes the total styling
+        const rows =
+            d.qty > 1
+                ? finRow("1 szt.:", s.monthKw / d.qty, s.monthCost / d.qty, false) +
+                  finRow(`Razem (${formatInteger(d.qty)}):`, s.monthKw, s.monthCost, true)
+                : finRow("1 szt.:", s.monthKw, s.monthCost, true);
+        const li = document.createElement("li");
+        li.className = "device-item";
+        li.innerHTML = `
+            <div class="dev-info">
+                <h3 class="dev-name">${name}</h3>
+                <p class="dev-meta">${escapeHtml(formatPower(d.power))} × ${escapeHtml(formatInteger(d.qty))} szt., ${count} ${plural(count, SCHEDULE_FORMS)}</p>
+                <ul class="dev-schedule-list" role="list">
+                    ${d.schedule.map((x) => `<li class="sch-item">${escapeHtml(scheduleLine(x))}</li>`).join("")}
+                </ul>
+            </div>
+            <div class="dev-financials">
+                <p class="fin-header">Podsumowanie urządzenia (${periodName}):</p>
+                ${rows}
+            </div>
+            <div class="dev-actions non-printable">
+                <button type="button" class="btn btn-sm btn-secondary edit-btn" data-focus-key="dev-edit:${escapeHtml(d.id)}" aria-label="Edytuj: ${name}">Edytuj</button>
+                <button type="button" class="btn btn-sm btn-danger del-btn" data-focus-key="dev-del:${escapeHtml(d.id)}" aria-label="Usuń: ${name}">Usuń</button>
+            </div>`;
+        li.querySelector(".edit-btn").addEventListener("click", () => openDeviceModal(d));
+        li.querySelector(".del-btn").addEventListener("click", () => askDelete(d, idx));
+        ul.append(li);
+    });
+    host.replaceChildren(ul);
 }
 
 export function renderSummary(e) {
-    e || (e = { dayKw: 0, dayCost: 0, monthKw: 0, monthCost: 0, yearKw: 0, yearCost: 0 });
-    const set = (id, text) => (document.getElementById(id).textContent = text);
-    (set("daily-cost", formatMoney(e.dayCost)),
-        set("daily-kwh", formatKwh(e.dayKw)),
-        set("monthly-cost", formatMoney(e.monthCost)),
-        set("monthly-kwh", formatKwh(e.monthKw)),
-        set("yearly-cost", formatMoney(e.yearCost)),
-        set("yearly-kwh", formatKwh(e.yearKw)));
+    e = e || { dayKw: 0, dayCost: 0, monthKw: 0, monthCost: 0, yearKw: 0, yearCost: 0 };
+    const set = (id, text) => (byId(id).textContent = text);
+    set("daily-cost", formatMoney(e.dayCost));
+    set("daily-kwh", formatKwh(e.dayKw));
+    set("monthly-cost", formatMoney(e.monthCost));
+    set("monthly-kwh", formatKwh(e.monthKw));
+    set("yearly-cost", formatMoney(e.yearCost));
+    set("yearly-kwh", formatKwh(e.yearKw));
 }
 
-// Live check of one zone list or of the schedule list, with the same rules as saving and import.
-function validateAllCollisions(e) {
-    const t = document.getElementById(e);
-    if (!t) return;
-    const n = Array.from(t.children).filter(
-        (e) => e.classList.contains("zone-row") || e.classList.contains("schedule-row"),
-    );
-    n.forEach((e) => {
-        e.querySelectorAll("input").forEach((e) => e.classList.remove("input-error"));
+// ---------------------------------------------------------------------------------------------
+// The tariff in words: one line under the summary, and every zone on the printout.
+// ---------------------------------------------------------------------------------------------
+const price = (p) => `${formatNumber(p, { min: 2, max: 4 })}\xa0zł/kWh`;
+const startOf = (z) => (parseTime(z.from) === null ? 1440 : parseTime(z.from));
+const zoneText = (zones) =>
+    zones
+        .slice()
+        .sort((a, b) => startOf(a) - startOf(b))
+        .map((z) => `${z.from === "00:00" && z.to === "00:00" ? "cała doba" : `${z.from}–${z.to}`} — ${price(z.price)}`)
+        .join("; ");
+
+function priceRange(zones) {
+    const ps = zones.map((z) => Number(z.price)).filter(Number.isFinite);
+    if (!ps.length) return "";
+    const lo = Math.min(...ps),
+        hi = Math.max(...ps);
+    return lo === hi ? price(lo) : `${formatNumber(lo, { min: 2, max: 4 })}–${price(hi)}`;
+}
+
+// Days with the same zones are listed together: "PON–PT", "SOB, ND".
+function dayGroups(days) {
+    const groups = [];
+    DAYS.forEach((d, k) => {
+        const key = JSON.stringify(days[d] || []);
+        const g = groups.find((x) => x.key === key);
+        if (g) g.idx.push(k);
+        else groups.push({ key, zones: days[d] || [], idx: [k] });
     });
-    const mark = (row, ...sel) => sel.forEach((s) => row.querySelector(s).classList.add("input-error"));
-    let o;
-    if (e.startsWith("zones-list")) {
-        const r = zoneProblems(
-            n.map((row) => ({
-                from: row.querySelector(".z-from").value,
-                to: row.querySelector(".z-to").value,
-                price: row.querySelector(".z-price").value,
-            })),
-        );
-        r.flags.forEach((f, i) => {
-            (f.time || f.zero || f.overlap) && mark(n[i], ".z-from", ".z-to");
-            f.price && mark(n[i], ".z-price");
-        });
-        o = r.messages;
-        document
-            .querySelectorAll(`[data-zone-list="${e}"]`)
-            .forEach((b) => (b.disabled = n.length >= LIMITS.zonesMax));
-    } else {
-        const r = scheduleProblems(n.map(readScheduleRow));
-        r.flags.forEach((f, i) => {
-            (f.time || f.zero || f.conflict) && mark(n[i], ".s-from", ".s-to");
-        });
-        o = n.length ? r.messages : [MSG.noSchedule];
-        const add = document.getElementById("add-schedule-btn");
-        add && (add.disabled = n.length >= LIMITS.schedulesMax);
-    }
-    updateValidationMsg(t, o.length > 0, o.map(sentence));
+    return groups.map((g) => {
+        const runs = [];
+        g.idx.forEach((k) => (runs.length && runs[runs.length - 1].at(-1) === k - 1 ? runs[runs.length - 1].push(k) : runs.push([k])));
+        const name = (k) => DAYS[k].toUpperCase();
+        const label = runs.map((r) => (r.length >= 3 ? `${name(r[0])}–${name(r.at(-1))}` : r.map(name).join(", "))).join(", ");
+        return { label, zones: g.zones };
+    });
 }
 
-function updateValidationMsg(e, t, n = []) {
-    // Only manage a DIRECT child message: containers are nested (modal-body > schedule-list),
-    // a descendant query would grab and clobber another container's message.
-    let d = Array.from(e.children).find((c) => c.classList.contains("validation-msg"));
-    (d ||
-        ((d = document.createElement("div")),
-        (d.className = "validation-msg hidden"),
-        e.appendChild(d)),
-        t
-            ? ((d.innerHTML = `\n            <span class="val-icon">⚠️</span>\n            <span class="val-text">${n.map(escapeHtml).join("<br>")}</span>\n        `),
-              d.classList.remove("hidden"))
-            : (d.classList.add("hidden"), (d.innerHTML = "")));
+// { short: one line, lines: the full description } of a stored tariff (null: not set).
+export function describeTariff(t) {
+    if (!t || !TARIFF_TYPES.includes(t.type)) return { short: "nie ustawiono", lines: ["nie ustawiono"] };
+    if (t.type === "fixed") return { short: `stała, ${price(t.price)}`, lines: [`stała, ${price(t.price)}`] };
+    if (t.type === "variable") {
+        const n = t.zones.length;
+        return {
+            short: `Zmienna (strefy), ${n} ${plural(n, ["strefa", "strefy", "stref"])}, ${priceRange(t.zones)}`,
+            lines: [`Zmienna (strefy): ${zoneText(t.zones)}`],
+        };
+    }
+    const all = DAYS.flatMap((d) => t.days[d] || []);
+    return {
+        short: `ZmiennaX (strefy dla każdego dnia), ${priceRange(all)}`,
+        lines: ["ZmiennaX (strefy dla każdego dnia):", ...dayGroups(t.days).map((g) => `${g.label}: ${zoneText(g.zones)}`)],
+    };
 }

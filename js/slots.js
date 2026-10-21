@@ -1,7 +1,8 @@
 import { TariffState, DeviceState, PeriodState, SlotState, KEYS, commit, ensureFresh } from "./state.js";
 import { checkName, defaultTariff, LIMITS, SLOT_COUNT } from "./rules.js";
 import { escapeHtml } from "./format.js";
-import { closeAllModals } from "./ui.js";
+import { openDialog, closeDialog, redrawKeepingFocus } from "./dialog.js";
+import { putMessage } from "./ui.js";
 
 // Quick save slots: 3 profiles (tariff + devices + selected period) stored in localStorage. The
 // active slot follows every change automatically. Switching away from work that is in no profile
@@ -72,16 +73,11 @@ function saveToSlot(idx) {
     flash(idx);
 }
 
-// Modal-based slot actions (no native confirm/prompt).
+// Slot dialogs (no native confirm/prompt). A confirmation opens with the focus on "Anuluj".
 let pendingSlotIdx = null;
 
-function openSlotModal(id) {
-    document.getElementById("modal-container").classList.remove("hidden");
-    document.getElementById(id).classList.remove("hidden");
-}
-
 function closeSlotModal() {
-    closeAllModals();
+    closeDialog();
     pendingSlotIdx = null;
 }
 
@@ -94,7 +90,7 @@ function askBeforeSwitch(idx, slots) {
     save.textContent = free >= 0 ? `Zapisz w slocie ${free + 1} i przełącz` : "Zapisz i przełącz";
     save.classList.toggle("hidden", free < 0);
     document.getElementById("slot-switch-full").classList.toggle("hidden", free >= 0);
-    openSlotModal("slot-switch-modal");
+    openDialog("slot-switch-modal", { initial: "#cancel-slot-switch-btn" });
 }
 
 function clearSlot(idx) {
@@ -102,18 +98,24 @@ function clearSlot(idx) {
     if (!slot) return;
     pendingSlotIdx = idx;
     document.getElementById("slot-clear-name").textContent = slot.name;
-    openSlotModal("slot-clear-modal");
+    openDialog("slot-clear-modal", { initial: "#cancel-slot-clear-btn" });
+}
+
+function setNameError(text) {
+    const input = document.getElementById("slot-name-input");
+    input.classList.toggle("input-error", !!text);
+    if (text) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+    putMessage(document.getElementById("slot-name-input-error"), text);
 }
 
 function renameSlot(idx) {
     const slot = SlotState.getAll()[idx];
     if (!slot) return;
     pendingSlotIdx = idx;
-    const input = document.getElementById("slot-name-input");
-    input.value = slot.name;
-    input.classList.remove("input-error");
-    openSlotModal("slot-rename-modal");
-    setTimeout(() => input.select(), 50);
+    document.getElementById("slot-name-input").value = slot.name;
+    setNameError("");
+    openDialog("slot-rename-modal", { initial: "#slot-name-input", select: true });
 }
 
 function setupSlotModals() {
@@ -132,13 +134,17 @@ function setupSlotModals() {
         renderSlotBar();
     });
     document.getElementById("cancel-slot-rename-btn").addEventListener("click", closeSlotModal);
+    document.getElementById("slot-name-input").addEventListener("input", (e) => {
+        if (!checkName(e.target.value, LIMITS.slotNameMax).error) setNameError("");
+    });
     document.getElementById("confirm-slot-rename-btn").addEventListener("click", () => {
         if (null === pendingSlotIdx) return;
         const input = document.getElementById("slot-name-input"),
             // whole characters only: an emoji at the limit is kept or dropped, never split
             name = checkName(input.value, LIMITS.slotNameMax);
         if (name.error) {
-            input.classList.add("input-error");
+            setNameError("Podaj nazwę profilu.");
+            input.focus();
             return;
         }
         const idx = pendingSlotIdx;
@@ -179,27 +185,53 @@ function savedAtText(slot) {
     return t && !Number.isNaN(t.getTime()) ? `\nZapisano: ${t.toLocaleString("pl-PL")}` : "";
 }
 
+function smallButton(cls, glyph, label, key, fallback) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `slot-act ${cls}`;
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.dataset.focusKey = key;
+    b.dataset.focusFallback = fallback;
+    const g = document.createElement("span");
+    g.setAttribute("aria-hidden", "true");
+    g.textContent = glyph;
+    b.append(g);
+    return b;
+}
+
+// One group per slot: the slot button (save / switch; double click: rename) and, for a saved
+// profile, separate "Zmień nazwę" and "Usuń" buttons — reachable by keyboard and by touch.
 export function renderSlotBar() {
     const bar = document.getElementById("quick-slots");
-    if (!bar) return;
+    if (bar) redrawKeepingFocus(bar, () => drawSlots(bar));
+}
+
+function drawSlots(bar) {
     const slots = SlotState.getAll(),
         active = getActiveSlot();
-    bar.innerHTML = "";
+    bar.replaceChildren();
     slots.slice(0, SLOT_COUNT).forEach((slot, idx) => {
-        const chip = document.createElement("div");
-        chip.className = "slot-chip" + (slot ? "" : " empty") + (active === idx ? " active" : "");
-        chip.title = slot
-            ? `Kliknij, aby przełączyć na "${slot.name}" (dwuklik: zmień nazwę)${savedAtText(slot)}`
-            : "Kliknij, aby zapisać bieżące wyliczenie w tym slocie";
-        chip.innerHTML = `
-            <span class="slot-num">${idx + 1}</span>
-            <span class="slot-name">${slot ? escapeHtml(slot.name) : "— pusty —"}</span>
-            ${slot ? '<button type="button" class="slot-del" title="Usuń profil">✕</button>' : ""}
-        `;
-        chip.addEventListener("click", (e) => {
-            if (e.target.classList.contains("slot-del")) return void clearSlot(idx);
+        const isActive = active === idx;
+        const group = document.createElement("div");
+        group.className = "slot" + (slot ? "" : " empty") + (isActive ? " active" : "");
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "slot-chip" + (slot ? "" : " empty") + (isActive ? " active" : "");
+        chip.dataset.focusKey = `slot:${idx}`;
+        if (isActive) chip.setAttribute("aria-current", "true");
+        chip.title = !slot
+            ? `Zapisz bieżące wyliczenie w slocie ${idx + 1}`
+            : isActive
+              ? `Aktywny profil „${slot.name}” — zmiany zapisują się w nim same (kliknięcie: zapisz teraz, dwuklik: zmień nazwę)${savedAtText(slot)}`
+              : `Przełącz na profil „${slot.name}” (dwuklik: zmień nazwę)${savedAtText(slot)}`;
+        // read as "Slot 1: Dom" / "Slot 3: pusty"
+        chip.innerHTML = `<span class="sr-only">Slot </span><span class="slot-num">${idx + 1}</span><span class="sr-only">: </span><span class="slot-name">${
+            slot ? escapeHtml(slot.name) : '<span aria-hidden="true">— </span>pusty<span aria-hidden="true"> —</span>'
+        }</span>`;
+        chip.addEventListener("click", () => {
             if (!slot) return void saveToSlot(idx);
-            if (active === idx) {
+            if (isActive) {
                 if (!ensureFresh()) return;
                 syncActiveSlot();
                 flash(idx);
@@ -207,10 +239,16 @@ export function renderSlotBar() {
             }
             loadSlot(idx);
         });
-        chip.addEventListener("dblclick", (e) => {
-            slot && !e.target.classList.contains("slot-del") && renameSlot(idx);
-        });
-        bar.appendChild(chip);
+        chip.addEventListener("dblclick", () => slot && renameSlot(idx));
+        group.append(chip);
+        if (slot) {
+            const rename = smallButton("slot-rename", "✎", `Zmień nazwę profilu ${slot.name}`, `slot-rename:${idx}`, `slot:${idx}`);
+            rename.addEventListener("click", () => renameSlot(idx));
+            const del = smallButton("slot-del", "✕", `Usuń profil ${slot.name}`, `slot-del:${idx}`, `slot:${idx}`);
+            del.addEventListener("click", () => clearSlot(idx));
+            group.append(rename, del);
+        }
+        bar.append(group);
     });
 }
 

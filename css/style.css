@@ -1,14 +1,6 @@
-.dev-cost,
 .fin-val,
 .value-group {
     text-align: right;
-}
-.modal-backdrop,
-.modal-container {
-    top: 0;
-    left: 0;
-    height: 100%;
-    width: 100%;
 }
 .btn,
 .day-label,
@@ -36,6 +28,14 @@
     margin: 0;
     padding: 0;
 }
+html {
+    /* the scrollbar keeps its place, so nothing moves sideways when a dialog stops the page scroll */
+    scrollbar-gutter: stable;
+}
+/* A dialog is open: the page behind it does not scroll (js/dialog.js) */
+html.modal-open {
+    overflow: hidden;
+}
 body {
     background-color: var(--bg-dark);
     color: var(--text-main);
@@ -52,12 +52,40 @@ body {
         Arial,
         sans-serif;
     line-height: 1.5;
-    height: 100vh;
-    overflow-x: hidden;
+    min-height: 100vh;
 }
-#date-modal.hidden,
+button,
+input {
+    font-family: inherit;
+}
+fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+legend {
+    padding: 0;
+}
 .hidden {
     display: none !important;
+}
+/* Text for screen readers only */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+/* On paper only (the date, profile and tariff of a printout) */
+.print-only {
+    display: none;
 }
 /* Keeps a value and its unit (e.g. "477.83 zł", "367.56 kWh") on one line */
 .nowrap {
@@ -124,14 +152,26 @@ body {
 }
 .app-header {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    gap: 12px 24px;
     padding: 16px 0;
+}
+.brand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
 }
 .logo {
     font-size: 1.5rem;
     color: #fff;
     letter-spacing: -0.5px;
+}
+.byline {
+    font-size: 0.7rem;
+    color: var(--text-muted);
 }
 .dashboard-grid {
     display: grid;
@@ -201,7 +241,8 @@ body {
     display: block;
     font-size: 0.8rem;
 }
-.device-list {
+.device-items {
+    list-style: none;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -217,20 +258,13 @@ body {
 .device-item:hover {
     border-color: var(--accent);
 }
-.dev-info h4 {
+.dev-name {
+    font-size: 1rem;
     color: #fff;
     margin-bottom: 4px;
 }
 .dev-meta {
     font-size: 0.85rem;
-}
-.dev-cost {
-    margin-right: 16px;
-}
-.dev-cost .price {
-    font-weight: 600;
-    color: var(--accent);
-    display: block;
 }
 .dev-actions {
     display: flex;
@@ -273,7 +307,8 @@ body {
     color: var(--accent);
 }
 .dev-schedule-list {
-    margin-top: 8px;
+    list-style: none;
+    margin-top: 6px;
     border-left: 2px solid var(--border-color);
     padding-left: 8px;
 }
@@ -285,36 +320,64 @@ body {
 .btn-icon,
 .day-label,
 .form-group label,
+.group-label,
 .tariff-opt {
     color: var(--text-muted);
 }
+/* Dialogs. The dialog hangs from a fixed point near the top, so nothing in it moves when a
+   message appears or the content changes (it only grows downwards). A tall dialog scrolls in its
+   body; on a low screen (phone held sideways, 200 % zoom) the whole dialog scrolls instead, so
+   its buttons can always be reached. */
 .modal-container {
+    --modal-top: min(8vh, 72px);
     position: fixed;
-    display: flex;
-    justify-content: center;
-    align-items: center;
+    inset: 0;
     z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 .modal-backdrop {
-    position: absolute;
+    position: fixed;
+    inset: 0;
     background: rgba(0, 0, 0, 0.7);
     backdrop-filter: blur(4px);
 }
-#date-modal,
 .modal {
     background: var(--bg-card);
-}
-.modal {
     position: relative;
-    width: 90%;
+    flex: 0 0 auto;
+    width: 100%;
     max-width: 500px;
+    margin-top: var(--modal-top);
     border-radius: var(--radius-md);
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
     border: 1px solid var(--border-color);
     display: flex;
     flex-direction: column;
-    max-height: 90vh;
+    max-height: calc(100vh - 32px - var(--modal-top));
+    max-height: calc(100dvh - 32px - var(--modal-top));
     animation: 0.3s ease-out modalSlide;
+}
+.modal-narrow {
+    max-width: 420px;
+}
+#date-modal {
+    max-width: 380px;
+}
+@media (max-height: 520px) {
+    .modal-container {
+        --modal-top: 0px;
+    }
+    .modal {
+        max-height: none;
+    }
+    .modal .modal-body {
+        overflow: visible;
+    }
 }
 @keyframes modalSlide {
     from {
@@ -330,9 +393,53 @@ body {
     padding: 20px 24px;
     border-bottom: 1px solid var(--border-color);
 }
+.modal-header h2 {
+    font-size: 1.2rem;
+    color: #fff;
+    line-height: 1.3;
+}
+.modal-header p {
+    margin-top: 4px;
+}
+.modal-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+.modal-header .danger-title {
+    color: #ff7b72;
+}
+.modal-header .first-run-note {
+    margin-top: 10px;
+    padding: 8px 10px;
+    font-size: 0.9rem;
+    border: 1px solid rgba(88, 166, 255, 0.4);
+    background: rgba(88, 166, 255, 0.08);
+    border-radius: var(--radius-sm);
+}
 .modal-body {
     padding: 24px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+}
+.modal-body h3 {
+    font-size: 1rem;
+    color: #fff;
+}
+.note {
+    font-size: 0.9em;
+    color: var(--text-muted);
+    margin-top: 5px;
+}
+.dialog-name {
+    font-weight: bold;
+    margin-top: 10px;
+    overflow-wrap: anywhere;
+}
+.dialog-name-inline {
+    overflow-wrap: anywhere;
 }
 .modal-footer {
     padding: 16px 24px;
@@ -341,13 +448,17 @@ body {
     justify-content: flex-end;
     gap: 12px;
 }
-.form-group label {
+.form-group label,
+.group-label,
+.zone-fieldset > legend {
     display: block;
     margin-bottom: 8px;
     font-size: 0.9rem;
 }
-.form-group input,
-.form-group select {
+.zone-fieldset > legend {
+    color: var(--text-muted);
+}
+.form-group input {
     width: 100%;
     padding: 10px;
     background: var(--bg-input);
@@ -365,8 +476,17 @@ body {
     display: flex;
     gap: 16px;
 }
-.form-row .grow {
-    flex-grow: 1;
+.form-row > .form-group {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.section-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
 }
 .tariff-selector {
     display: flex;
@@ -383,23 +503,31 @@ body {
     border-radius: 4px;
     font-size: 0.9rem;
 }
-.tariff-opt.active {
+.tariff-opt.active,
+.tariff-opt[aria-pressed="true"] {
     background: var(--border-color);
     color: #fff;
     font-weight: 600;
 }
+/* A zone or a time window: the fields on one line (wrapping on a narrow screen), the weekdays
+   below, then the row's own message. */
 .schedule-row,
 .zone-row {
     display: flex;
-    gap: 8px;
-    align-items: center;
+    flex-direction: column;
+    gap: 6px;
     margin-bottom: 8px;
     background: rgba(255, 255, 255, 0.02);
     padding: 8px;
     border-radius: 4px;
 }
-.schedule-row input,
-.zone-row input {
+.row-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.row-fields input {
     font-size: 0.9rem;
     background: var(--bg-input);
     color: #fff;
@@ -408,7 +536,33 @@ body {
     padding: 4px 8px;
     color-scheme: dark;
 }
-#date-modal,
+.row-fields input[type="time"] {
+    flex: 1 1 6rem;
+    min-width: 0;
+}
+.price-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 7.5rem;
+    min-width: 0;
+}
+.price-field .z-price {
+    flex: 1 1 auto;
+    width: 5rem;
+    min-width: 0;
+}
+.unit {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.row-dash {
+    color: var(--text-muted);
+}
+.row-del {
+    margin-left: auto;
+}
 .day-label {
     border: 1px solid var(--border-color);
 }
@@ -425,17 +579,37 @@ input[type="number"]::-webkit-outer-spin-button {
 .btn-icon:hover {
     color: var(--danger);
 }
+/* Weekdays of a time window: real checkboxes (keyboard: Tab + Space; read by screen readers),
+   drawn as chips. The transparent checkbox covers its chip. */
 .day-selector {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin-top: 8px;
+    border-radius: 4px;
 }
-.day-check,
-.validation-msg.hidden {
-    display: none;
+.day-selector.has-error {
+    outline: 1px dashed var(--danger);
+    outline-offset: 3px;
+}
+.day-chip {
+    position: relative;
+    display: inline-flex;
+}
+.day-check {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
 }
 .day-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.4rem;
+    min-height: 28px;
     font-size: 0.75rem;
     padding: 4px 8px;
     background: var(--bg-input);
@@ -444,6 +618,13 @@ input[type="number"]::-webkit-outer-spin-button {
 .day-check:checked + .day-label {
     background: var(--accent);
     color: #fff;
+    border-color: var(--accent);
+}
+.day-check:focus-visible + .day-label {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.day-chip:hover .day-label {
     border-color: var(--accent);
 }
 input[type="number"] {
@@ -585,7 +766,7 @@ input[type="number"] {
         flex: 1;
         margin-right: 20px;
     }
-    .dev-info h4 {
+    .dev-name {
         color: #000;
         font-size: 12pt;
         margin: 0 0 2px;
@@ -643,101 +824,76 @@ input[type="number"] {
         transform: translateX(4px);
     }
 }
-.validation-msg {
-    color: var(--danger);
-    font-size: 0.85rem;
-    margin-top: 8px;
-    margin-bottom: 7px;
-    padding: 8px;
-    background: rgba(218, 54, 51, 0.1);
-    border: 1px solid rgba(218, 54, 51, 0.2);
-    border-radius: var(--radius-sm);
+/* Messages next to a field, inside a row or under a list; a form's save error above its buttons.
+   The text says what is wrong (never the colour alone). */
+.field-error,
+.form-error {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: 6px;
+    color: #ff7b72;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    margin-top: 6px;
+    overflow-wrap: anywhere;
 }
-.btn-icon-small,
-.btn-text-icon {
-    border: none;
+.row-error {
+    margin-top: 0;
+}
+.list-error {
+    margin: 0 0 8px;
+}
+.form-error {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border: 1px solid rgba(248, 81, 73, 0.45);
+    background: rgba(248, 81, 73, 0.1);
+    border-radius: var(--radius-sm);
+}
+.msg-icon {
+    flex: 0 0 auto;
+}
+.hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+}
+.btn-icon-small {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 4px;
+    font-size: 1.1rem;
+    vertical-align: middle;
+    color: var(--text-main);
+    border: 1px solid transparent;
+    border-radius: 6px;
     background: 0 0;
     transition: color 0.2s;
     cursor: pointer;
 }
-.validation-msg .val-icon {
-    flex-shrink: 0;
-    line-height: 1.4;
-}
-.validation-msg .val-text {
-    word-break: break-word;
-}
-.btn-text-icon {
-    color: var(--accent);
-    font-size: 0.85rem;
-    padding: 2px 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 500;
-    margin-top: 2px;
-}
-.btn-text-icon:hover {
-    color: #79c0ff;
-    text-decoration: underline;
-}
-.btn-icon-small {
-    font-size: 1.1rem;
-    padding: 0 4px;
-    vertical-align: middle;
-    color: #002657c9;
+.btn-icon-small:hover {
+    border-color: var(--border-color);
 }
 #set-standard-btn,
 .year-btn {
     background: var(--bg-input);
     transition: 0.2s;
 }
-#date-modal {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 360px;
-    max-width: 90%;
-    border-radius: var(--radius-md);
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-    z-index: 2000;
-    display: flex;
-    flex-direction: column;
-    animation: 0.25s ease-out fadeInScale;
-}
-/* Date modal sits inside #modal-container, so the shared .modal-backdrop
-   provides a uniform full-viewport blur — no pseudo-element hack needed. */
-@keyframes fadeInScale {
-    from {
-        opacity: 0;
-        transform: translate(-50%, -45%) scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1);
-    }
-}
 #date-modal .modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
     padding: 16px 20px;
-    border-bottom: 1px solid var(--border-color);
     background: rgba(255, 255, 255, 0.02);
 }
-#date-modal .modal-header h3 {
+#date-modal .modal-header h2 {
     font-size: 1.1rem;
-    color: #fff;
-    margin: 0;
 }
 #date-modal-close {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 auto;
     width: 34px;
     height: 34px;
     min-height: 34px;
@@ -760,7 +916,9 @@ input[type="number"] {
 }
 #date-modal .modal-body {
     padding: 20px;
-    overflow: hidden;
+}
+.calendar-container {
+    text-align: center;
 }
 .year-selector {
     display: flex;
@@ -800,7 +958,7 @@ input[type="number"] {
     gap: 10px;
 }
 .month-btn {
-    padding: 10px;
+    padding: 10px 4px;
     font-size: 0.9rem;
     text-align: center;
     background: 0 0;
@@ -819,8 +977,12 @@ input[type="number"] {
     box-shadow: 0 2px 8px rgba(35, 134, 54, 0.4);
     font-weight: 600;
 }
-#set-standard-btn {
+.standard-box {
     margin-top: 20px;
+    border-top: 1px solid var(--border-color);
+    padding-top: 15px;
+}
+#set-standard-btn {
     border: 1px solid var(--border-color);
 }
 #set-standard-btn:hover {
@@ -829,9 +991,23 @@ input[type="number"] {
 }
 .period-select-container {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: nowrap;
-    flex-direction: row;
+    gap: 2px;
+}
+.period-label {
+    font-weight: normal;
+    font-size: 0.8em;
+    color: var(--text-muted);
+}
+.tariff-line {
+    margin: -8px 0 16px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+#tariff-line {
+    color: var(--text-main);
 }
 .fin-header {
     font-size: 0.9rem;
@@ -840,7 +1016,6 @@ input[type="number"] {
     margin-bottom: 4px;
 }
 @media (max-width: 768px) {
-    .dev-cost,
     .dev-financials {
         margin-right: 0;
         margin-bottom: 8px;
@@ -893,27 +1068,10 @@ input[type="number"] {
     .dev-actions {
         justify-content: flex-end;
     }
-    .dev-cost,
     .stat-item .label {
         justify-content: space-between;
     }
-    .dev-cost {
-        text-align: left;
-        display: flex;
-        align-items: baseline;
-        border-bottom: 1px solid var(--border-color);
-        padding-bottom: 8px;
-    }
-    .dev-cost .price {
-        display: inline-block;
-        font-size: 1rem;
-    }
-    .modal {
-        width: 95%;
-        max-height: 95vh;
-    }
-    .modal-footer,
-    .schedule-row {
+    .modal-footer {
         flex-wrap: wrap;
     }
     .form-row {
@@ -950,15 +1108,18 @@ input[type="number"] {
         justify-content: space-between;
         align-items: baseline;
     }
-    .schedule-row input {
-        flex: 1;
-        min-width: 80px;
-    }
     button,
-    input,
-    select {
+    input {
         min-height: 38px;
     }
+    .day-label {
+        min-height: 38px;
+        min-width: 2.6rem;
+    }
+}
+/* the transparent weekday checkbox is exactly as big as its chip */
+.day-chip .day-check {
+    min-height: 0;
 }
 
 /* ===== Quick save slots ===== */
@@ -968,14 +1129,23 @@ input[type="number"] {
     align-items: flex-end;
     gap: 8px;
 }
+/* One group per slot: the slot button, then "Zmień nazwę" (✎) and "Usuń" (✕) of a saved profile
+   as separate buttons (not inside the slot button, so a near miss never switches the profile). */
 .quick-slots {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
+}
+.slot {
+    display: inline-flex;
+    align-items: stretch;
 }
 .slot-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-height: 30px;
     padding: 4px 10px;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
@@ -985,6 +1155,11 @@ input[type="number"] {
     color: var(--text-muted);
     transition: 0.2s;
     user-select: none;
+    touch-action: manipulation;
+}
+.slot:not(.empty) .slot-chip {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
 }
 .slot-chip:hover {
     border-color: var(--accent);
@@ -998,6 +1173,32 @@ input[type="number"] {
 .slot-chip.empty {
     border-style: dashed;
     opacity: 0.7;
+}
+.slot-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0 6px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-left: 0;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.slot-act:last-child {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.slot-act:hover {
+    color: var(--text-main);
+    border-color: var(--accent);
+}
+.slot-act.slot-del:hover {
+    color: #ff7b72;
 }
 .slot-num {
     display: inline-flex;
@@ -1022,19 +1223,6 @@ input[type="number"] {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.slot-del {
-    background: 0 0;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    padding: 0 2px;
-    font-size: 0.8rem;
-    line-height: 1;
-    min-height: 0 !important;
-}
-.slot-del:hover {
-    color: var(--danger);
-}
 .slot-chip.flash {
     border-color: var(--primary);
     background: rgba(35, 134, 54, 0.25);
@@ -1047,21 +1235,37 @@ input[type="number"] {
     padding-top: 15px;
     text-align: left;
 }
-.custom-range-box .range-label {
-    display: block;
+/* the legend sits inside the box, not on its border line */
+.custom-range-box > .range-label {
+    float: left;
+    width: 100%;
     font-size: 0.85rem;
     color: var(--text-muted);
     margin-bottom: 8px;
     font-weight: 600;
 }
+.custom-range-box > .range-label + * {
+    clear: both;
+}
 .range-inputs {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
     color: var(--text-muted);
 }
-.range-inputs input[type="date"] {
-    flex: 1;
+.range-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.8rem;
+}
+.range-dash {
+    padding-bottom: 8px;
+}
+.range-field input[type="date"] {
+    width: 100%;
     min-width: 0;
     background: var(--bg-input);
     border: 1px solid var(--border-color);
@@ -1069,16 +1273,131 @@ input[type="number"] {
     color: #fff;
     padding: 6px 8px;
     font-size: 0.9rem;
-    font-family: inherit;
     color-scheme: dark;
 }
 #apply-range-btn {
     margin-top: 10px;
 }
-.range-error {
-    color: #ff7b72;
+
+/* ===== ZmiennaX: day tabs and editing several days at once ===== */
+.day-tabs-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+.day-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 4px 8px;
     font-size: 0.85rem;
-    margin-top: 8px;
+    color: var(--text-main);
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.day-tab:hover {
+    border-color: var(--accent);
+}
+.day-tab.active,
+.day-tab[aria-selected="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0d1117;
+    font-weight: 600;
+}
+.day-tab-bulk {
+    margin-left: 6px;
+}
+/* a day with a problem: a red "!" on the tab's corner (and "— błąd" for screen readers); it
+   covers the corner instead of widening the tab, so the tabs do not move */
+.day-tab {
+    position: relative;
+}
+.day-tab.has-error {
+    border-color: #ff7b72;
+}
+.day-tab.has-error::after {
+    content: "!";
+    content: "!" / "";
+    position: absolute;
+    top: -7px;
+    right: -6px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: #ff7b72;
+    color: #0d1117;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+}
+.varx-title {
+    margin-bottom: 10px;
+}
+.bulk-panel {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 15px;
+}
+.bulk-days {
+    margin-bottom: 15px;
+}
+.bulk-days > legend {
+    margin-bottom: 8px;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+.bulk-day-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+.bulk-day {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.bulk-day input {
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.bulk-day label {
+    padding: 4px 2px;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+.bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 15px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+}
+.bulk-msg {
+    flex: 1 1 12rem;
+    text-align: right;
+    font-size: 0.9rem;
+}
+.bulk-msg.ok {
+    color: #3fb950;
+}
+.bulk-msg.error {
+    color: #ff7b72;
 }
 
 /* ===== Messages at the top of the page (js/notice.js) ===== */
@@ -1136,8 +1455,15 @@ input[type="number"] {
     color: var(--text-muted);
 }
 .notice-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 28px;
+    min-height: 28px;
     background: none;
-    border: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
     color: var(--text-muted);
     cursor: pointer;
     font-size: 0.9rem;
@@ -1145,6 +1471,7 @@ input[type="number"] {
 }
 .notice-close:hover {
     color: var(--text-main);
+    border-color: var(--border-color);
 }
 
 /* Add buttons at their row limit, year arrows at the year limit */
@@ -1161,13 +1488,40 @@ input[type="number"] {
         width: 100%;
         align-items: stretch;
     }
+    /* three slots side by side; under each saved slot its ✎ and ✕ buttons */
     .quick-slots {
-        justify-content: center;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .slot {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        min-width: 0;
     }
     .slot-chip {
-        flex-grow: 1;
+        grid-column: 1 / -1;
         justify-content: center;
+        min-width: 0;
+    }
+    .slot:not(.empty) .slot-chip {
+        border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    }
+    .slot.empty .slot-chip {
+        grid-row: span 2;
+    }
+    .slot-act {
+        border-left: 1px solid var(--border-color);
+        border-top: 0;
+    }
+    .slot-act.slot-rename {
+        border-radius: 0 0 0 var(--radius-sm);
+    }
+    .slot-act.slot-del {
+        border-left: 0;
+        border-radius: 0 0 var(--radius-sm) 0;
+    }
+    .slot-name {
+        min-width: 0;
     }
 }
 
@@ -1290,15 +1644,6 @@ input[type="number"] {
         backdrop-filter: blur(14px) saturate(1.3);
         -webkit-backdrop-filter: blur(14px) saturate(1.3);
     }
-    /* Optical centering — a touch above the geometric middle */
-    @media (min-width: 769px) {
-        .modal {
-            margin-bottom: 10vh;
-        }
-        #date-modal {
-            top: 45%;
-        }
-    }
     .modal {
         background:
             linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0) 30%),
@@ -1316,18 +1661,10 @@ input[type="number"] {
         justify-content: center;
         gap: 10px;
     }
-    #date-modal {
-        border: 1px solid rgba(255, 255, 255, 0.09);
-        border-radius: 16px;
-        box-shadow:
-            0 24px 60px rgba(0, 0, 0, 0.6),
-            inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
 
     /* Inputs — focus glow */
     .form-group input:focus,
-    .schedule-row input:focus,
-    .zone-row input:focus,
+    .row-fields input:focus,
     .range-inputs input:focus {
         border-color: var(--accent);
         box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
@@ -1465,5 +1802,62 @@ input[type="number"] {
     .fin-row {
         grid-template-columns: auto 1fr auto;
         gap: 8px;
+    }
+}
+
+/* ============================================================
+   Touch screens: every control at least 44 × 44 px
+   (last, so it wins over the sizes above)
+   ============================================================ */
+@media (pointer: coarse) {
+    .btn,
+    .slot-chip,
+    .slot-act,
+    .tariff-opt,
+    .day-tab,
+    .month-btn,
+    .year-btn,
+    .btn-icon-small,
+    .notice-close,
+    #date-modal-close,
+    .zone-del-btn,
+    .schedule-del-btn {
+        min-height: 44px;
+    }
+    .slot-act,
+    .year-btn,
+    .btn-icon-small,
+    .notice-close,
+    #date-modal-close,
+    .zone-del-btn,
+    .schedule-del-btn {
+        min-width: 44px;
+    }
+    .zone-del-btn,
+    .schedule-del-btn {
+        height: 44px;
+    }
+    .day-tab {
+        min-width: 44px;
+        justify-content: center;
+    }
+    .form-group input,
+    .row-fields input,
+    .range-field input {
+        min-height: 44px;
+    }
+    .day-label {
+        min-height: 44px;
+        min-width: 2.75rem;
+    }
+    .bulk-day label {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 8px 0 4px;
+    }
+    .bulk-day input {
+        width: 22px;
+        height: 22px;
     }
 }

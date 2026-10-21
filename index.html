@@ -3,350 +3,399 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Kalkulator Zużycia Energii</title>
+        <meta name="color-scheme" content="dark" />
+        <meta
+            name="description"
+            content="Kalkulator kosztów energii elektrycznej: urządzenia z harmonogramem pracy, taryfy stałe i strefowe, okresy rozliczeniowe. Działa w całości w przeglądarce."
+        />
+        <title>Kalkulator zużycia energii</title>
         <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="css/style.css" />
     </head>
 
-    <body class="dark-mode">
+    <body>
         <div id="app">
             <!-- Messages: storage problems, repaired data, changes from another tab -->
             <div id="notices" class="notices non-printable"></div>
 
-            <!-- Header -->
             <header class="app-header non-printable">
-                <div class="logo">
-                    ⚡ Kalkulator Energii
-                    <small
-                        style="
-                            font-size: 0.6rem;
-                            color: var(--text-muted);
-                            font-weight: normal;
-                            margin-left: 5px;
-                        "
-                        >by tryhackx.org</small
-                    >
+                <div class="brand">
+                    <h1 class="logo"><span aria-hidden="true">⚡</span> Kalkulator energii</h1>
+                    <small class="byline">by tryhackx.org</small>
                 </div>
                 <div class="header-right">
                     <div class="header-actions nav-menu">
-                        <button id="edit-tariff-btn" class="btn btn-secondary btn-sm">
-                            ⚙ Taryfa
+                        <button type="button" id="edit-tariff-btn" class="btn btn-secondary btn-sm">
+                            <span aria-hidden="true">⚙</span> Taryfa
                         </button>
-                        <button id="export-btn" class="btn btn-secondary btn-sm">
-                            Eksport JSON
-                        </button>
-                        <button id="import-btn-trigger" class="btn btn-secondary btn-sm">
-                            Import JSON
-                        </button>
-                        <button id="print-btn" class="btn btn-secondary btn-sm">
-                            Drukuj / PDF
-                        </button>
-                        <button id="reset-all-btn" class="btn btn-danger btn-sm">
-                            Przywróć Domyślne
-                        </button>
+                        <button type="button" id="export-btn" class="btn btn-secondary btn-sm">Eksport JSON</button>
+                        <button type="button" id="import-btn-trigger" class="btn btn-secondary btn-sm">Import JSON</button>
+                        <button type="button" id="print-btn" class="btn btn-secondary btn-sm">Drukuj / PDF</button>
+                        <button type="button" id="reset-all-btn" class="btn btn-danger btn-sm">Przywróć domyślne</button>
                     </div>
-                    <div id="quick-slots" class="quick-slots non-printable">
-                        <!-- Quick save slots injected via JS -->
-                    </div>
+                    <!-- Quick save slots, drawn by js/slots.js -->
+                    <div id="quick-slots" class="quick-slots" role="group" aria-label="Profile (szybki zapis)"></div>
                 </div>
-                <input type="file" id="import-file" accept=".json" class="hidden" />
+                <input type="file" id="import-file" accept=".json,application/json" class="hidden" aria-label="Plik JSON do importu" />
             </header>
 
-            <!-- Main Content -->
+            <!-- Printout only: what the figures are based on -->
+            <section id="print-info" class="print-only">
+                <p class="print-title">Kalkulator zużycia energii — zestawienie kosztów</p>
+                <dl class="print-meta">
+                    <div><dt>Data wydruku:</dt> <dd id="print-date"></dd></div>
+                    <div><dt>Profil:</dt> <dd id="print-profile"></dd></div>
+                    <div><dt>Okres:</dt> <dd id="print-period"></dd></div>
+                    <div><dt>Taryfa:</dt> <dd id="print-tariff"></dd></div>
+                </dl>
+            </section>
+
             <main class="dashboard-grid">
-                <!-- Summary Section -->
-                <section class="card summary-card">
-                    <h2>Podsumowanie Kosztów</h2>
+                <section class="card summary-card" aria-labelledby="summary-title">
+                    <h2 id="summary-title">Podsumowanie kosztów</h2>
+                    <p class="tariff-line non-printable">Taryfa: <span id="tariff-line"></span></p>
                     <div class="summary-stats">
                         <div class="stat-item">
-                            <span class="label">Dziennie</span>
+                            <div class="label">Dziennie</div>
                             <div class="value-group">
-                                <span class="cost nowrap" id="daily-cost">–</span>
-                                <span class="kwh nowrap" id="daily-kwh">–</span>
+                                <span class="cost" id="daily-cost">–</span>
+                                <span class="kwh" id="daily-kwh">–</span>
                             </div>
                         </div>
                         <div class="stat-item">
-                            <span class="label">
+                            <div class="label">
                                 <span id="period-mode-label">Miesięcznie</span>
-                                <div>
-                                    <div class="period-select-container">
-                                        <span
-                                            id="current-period-label"
-                                            style="
-                                                font-weight: normal;
-                                                font-size: 0.8em;
-                                                color: var(--text-muted);
-                                            "
-                                        ></span>
-                                        <button
-                                            id="date-trigger-btn"
-                                            class="btn-icon-small"
-                                            title="Zmień okres"
-                                        >
-                                            📅
-                                        </button>
-                                    </div>
-                                </div>
-                            </span>
+                                <span class="period-select-container">
+                                    <span id="current-period-label" class="period-label"></span>
+                                    <button
+                                        type="button"
+                                        id="date-trigger-btn"
+                                        class="btn-icon-small"
+                                        title="Zmień okres"
+                                        aria-label="Zmień okres rozliczeniowy"
+                                    >
+                                        <span aria-hidden="true">📅</span>
+                                    </button>
+                                </span>
+                            </div>
                             <div class="value-group">
-                                <span class="cost nowrap" id="monthly-cost">–</span>
-                                <span class="kwh nowrap" id="monthly-kwh">–</span>
+                                <span class="cost" id="monthly-cost">–</span>
+                                <span class="kwh" id="monthly-kwh">–</span>
                             </div>
                             <div class="period-footnote hidden" id="period-avg"></div>
                         </div>
                         <div class="stat-item">
-                            <span class="label"
-                                >Rocznie
+                            <div class="label">
+                                Rocznie
                                 <span
                                     id="year-label"
+                                    class="period-label"
                                     title="Rok kalendarzowy: bieżący, wybranego miesiąca albo początku zakresu"
-                                    style="font-weight: normal; font-size: 0.8em; color: var(--text-muted)"
-                                ></span
-                            ></span>
+                                ></span>
+                            </div>
                             <div class="value-group">
-                                <span class="cost nowrap" id="yearly-cost">–</span>
-                                <span class="kwh nowrap" id="yearly-kwh">–</span>
+                                <span class="cost" id="yearly-cost">–</span>
+                                <span class="kwh" id="yearly-kwh">–</span>
                             </div>
                         </div>
                     </div>
                 </section>
 
-                <!-- Device List Section -->
-                <section class="card device-list-card">
+                <section class="card device-list-card" aria-labelledby="devices-title">
                     <div class="card-header">
-                        <h2>Twoje Urządzenia</h2>
-                        <button id="add-device-btn" class="btn btn-primary">
-                            + Dodaj Urządzenie
+                        <h2 id="devices-title">Twoje urządzenia</h2>
+                        <button type="button" id="add-device-btn" class="btn btn-primary">
+                            <span aria-hidden="true">+</span> Dodaj urządzenie
                         </button>
                     </div>
-                    <div id="device-list" class="device-list">
-                        <!-- Devices will run here -->
-                        <div class="empty-state">Brak urządzeń. Dodaj pierwsze urządzenie!</div>
-                    </div>
+                    <!-- The list (or the empty state) is drawn by js/ui.js -->
+                    <div id="device-list" class="device-list"></div>
                 </section>
             </main>
         </div>
 
-        <!-- Modals -->
+        <!-- Dialogs (js/dialog.js): one at a time; the page behind is inert while one is open -->
         <div id="modal-container" class="modal-container hidden">
             <div class="modal-backdrop"></div>
 
-            <!-- Tariff Modal -->
-            <div id="tariff-modal" class="modal hidden">
+            <div
+                id="tariff-modal"
+                class="modal hidden"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tariff-modal-title"
+                aria-describedby="tariff-modal-desc"
+                data-submit="save-tariff-btn"
+            >
                 <div class="modal-header">
-                    <h3>Konfiguracja Taryfy</h3>
-                    <p>Wybierz typ taryfy i ustal stawki.</p>
+                    <h2 id="tariff-modal-title">Konfiguracja taryfy</h2>
+                    <p id="tariff-modal-desc">Wybierz typ taryfy i ustal stawki.</p>
+                    <p id="tariff-first-run" class="first-run-note hidden">
+                        Na start obowiązuje taryfa stała 1,18 zł/kWh. Możesz ją zmienić teraz albo
+                        później przyciskiem „⚙ Taryfa”. Zamknięcie tego okna (także klawiszem Esc
+                        albo kliknięciem obok) zostawia taryfę domyślną.
+                    </p>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
-                        <label>Grupa Taryfowa</label>
-                        <div class="tariff-selector">
-                            <button class="tariff-opt active" data-type="fixed">Stała</button>
-                            <button class="tariff-opt" data-type="variable">
-                                Zmienna (Strefy)
+                        <span class="group-label" id="tariff-type-label">Grupa taryfowa</span>
+                        <div class="tariff-selector" role="group" aria-labelledby="tariff-type-label">
+                            <button type="button" class="tariff-opt active" data-type="fixed" aria-pressed="true">Stała</button>
+                            <button type="button" class="tariff-opt" data-type="variable" aria-pressed="false">
+                                Zmienna (strefy)
                             </button>
-                            <button class="tariff-opt" data-type="variableX">
-                                ZmiennaX (Zaawansowana)
+                            <button type="button" class="tariff-opt" data-type="variableX" aria-pressed="false">
+                                ZmiennaX (zaawansowana)
                             </button>
                         </div>
                     </div>
-
-                    <div id="tariff-config-area">
-                        <!-- Dynamic Content -->
-                    </div>
+                    <!-- The form of the selected type, drawn by js/ui.js -->
+                    <div id="tariff-config-area"></div>
+                    <div class="dialog-live sr-only" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
-                    <button id="save-tariff-btn" class="btn btn-primary full-width">
-                        Zapisz i Przejdź Dalej
-                    </button>
+                    <button type="button" id="cancel-tariff-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="save-tariff-btn" class="btn btn-primary">Zapisz</button>
                 </div>
             </div>
 
-            <!-- Device Modal -->
-            <div id="device-modal" class="modal hidden">
+            <div
+                id="device-modal"
+                class="modal hidden"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="device-modal-title"
+                data-submit="save-device-btn"
+            >
                 <div class="modal-header">
-                    <h3 id="device-modal-title">Dodaj Urządzenie</h3>
+                    <h2 id="device-modal-title">Dodaj urządzenie</h2>
                 </div>
                 <div class="modal-body">
-                    <div class="form-row">
-                        <div class="form-group grow">
-                            <label>Nazwa</label>
-                            <input type="text" id="dev-name" placeholder="np. Lodówka" maxlength="120" />
-                        </div>
+                    <div class="form-group">
+                        <label for="dev-name">Nazwa</label>
+                        <input
+                            type="text"
+                            id="dev-name"
+                            placeholder="np. Lodówka"
+                            maxlength="120"
+                            autocomplete="off"
+                            aria-describedby="dev-name-error"
+                        />
+                        <p class="field-error hidden" id="dev-name-error"></p>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Moc (W)</label>
+                            <label for="dev-power">Moc (W)</label>
                             <input
                                 type="number"
                                 id="dev-power"
-                                placeholder="0"
+                                placeholder="np. 150"
                                 min="0"
                                 max="1000000"
                                 step="any"
+                                aria-describedby="dev-power-error"
                             />
+                            <p class="field-error hidden" id="dev-power-error"></p>
                         </div>
                         <div class="form-group">
-                            <label>Ilość (szt)</label>
-                            <input type="number" id="dev-qty" value="1" min="1" max="10000" step="1" />
+                            <label for="dev-qty">Ilość (szt.)</label>
+                            <input
+                                type="number"
+                                id="dev-qty"
+                                value="1"
+                                min="1"
+                                max="10000"
+                                step="1"
+                                aria-describedby="dev-qty-error"
+                            />
+                            <p class="field-error hidden" id="dev-qty-error"></p>
                         </div>
                     </div>
 
-                    <div class="schedule-section">
+                    <section class="schedule-section" aria-labelledby="schedule-title">
                         <div class="section-header">
-                            <h4>Harmonogram Pracy</h4>
-                            <button id="add-schedule-btn" class="btn btn-sm btn-secondary">
-                                + Dodaj Godziny
+                            <h3 id="schedule-title">Harmonogram pracy</h3>
+                            <button
+                                type="button"
+                                id="add-schedule-btn"
+                                class="btn btn-sm btn-secondary"
+                                aria-describedby="schedule-limit"
+                            >
+                                <span aria-hidden="true">+</span> Dodaj godziny
                             </button>
                         </div>
-                        <div id="schedule-list" class="schedule-list">
-                            <!-- Dynamic Schedules -->
-                        </div>
-                        <small>Maksymalnie 6 stref pracy.</small>
-                    </div>
+                        <div id="schedule-list" class="schedule-list"></div>
+                        <p class="list-error field-error hidden" id="schedule-list-error"></p>
+                        <p class="hint" id="schedule-limit">Najwyżej 6 przedziałów godzin na urządzenie.</p>
+                    </section>
+                    <div id="device-form-error" class="form-error hidden" role="alert"></div>
+                    <div class="dialog-live sr-only" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-device-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="save-device-btn" class="btn btn-primary">Zapisz Urządzenie</button>
+                    <button type="button" id="cancel-device-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="save-device-btn" class="btn btn-primary">Zapisz urządzenie</button>
                 </div>
             </div>
 
-            <!-- Reset Confirmation Modal -->
-            <div id="reset-modal" class="modal hidden" style="max-width: 400px">
+            <div
+                id="reset-modal"
+                class="modal modal-narrow hidden"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="reset-modal-title"
+                aria-describedby="reset-modal-desc"
+            >
                 <div class="modal-header">
-                    <h3 style="color: #f44336">Przywracanie Domyślnych</h3>
+                    <h2 id="reset-modal-title" class="danger-title">Przywracanie ustawień domyślnych</h2>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" id="reset-modal-desc">
                     <p>Czy na pewno chcesz przywrócić ustawienia domyślne?</p>
-                    <p style="font-size: 0.9em; color: var(--text-muted); margin-top: 5px">
-                        Spowoduje to <strong>usunięcie wszystkich Twoich urządzeń</strong> i
-                        ustawienie taryfy na wartości początkowe.
+                    <p class="note">
+                        Spowoduje to <strong>usunięcie wszystkich urządzeń</strong> bieżącego
+                        wyliczenia, taryfę domyślną (stała 1,18 zł/kWh) i standardowy okres 30 dni.
+                        Zapisane profile zostają.
                     </p>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-reset-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="confirm-reset-btn" class="btn btn-danger">Tak, Przywróć</button>
+                    <button type="button" id="cancel-reset-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="confirm-reset-btn" class="btn btn-danger">Tak, przywróć</button>
                 </div>
             </div>
 
-            <!-- Delete Device Modal -->
-            <div id="delete-device-modal" class="modal hidden" style="max-width: 400px">
+            <div
+                id="delete-device-modal"
+                class="modal modal-narrow hidden"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="delete-device-title"
+                aria-describedby="delete-device-desc"
+            >
                 <div class="modal-header">
-                    <h3>Usuń Urządzenie</h3>
+                    <h2 id="delete-device-title">Usuń urządzenie</h2>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" id="delete-device-desc">
                     <p>Czy na pewno chcesz usunąć to urządzenie?</p>
-                    <p id="delete-device-name" style="font-weight: bold; margin-top: 10px"></p>
+                    <p id="delete-device-name" class="dialog-name"></p>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-delete-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="confirm-delete-btn" class="btn btn-danger">Usuń</button>
+                    <button type="button" id="cancel-delete-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="confirm-delete-btn" class="btn btn-danger">Usuń</button>
                 </div>
             </div>
 
-            <!-- Slot Rename Modal -->
-            <div id="slot-rename-modal" class="modal hidden" style="max-width: 400px">
+            <div
+                id="slot-rename-modal"
+                class="modal modal-narrow hidden"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="slot-rename-title"
+                data-submit="confirm-slot-rename-btn"
+            >
                 <div class="modal-header">
-                    <h3>Zmień nazwę profilu</h3>
+                    <h2 id="slot-rename-title">Zmień nazwę profilu</h2>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
-                        <label>Nazwa profilu</label>
+                        <label for="slot-name-input">Nazwa profilu</label>
                         <input
                             type="text"
                             id="slot-name-input"
                             maxlength="24"
                             placeholder="np. Dom zimą"
+                            autocomplete="off"
+                            aria-describedby="slot-name-input-error"
                         />
+                        <p class="field-error hidden" id="slot-name-input-error"></p>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-slot-rename-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="confirm-slot-rename-btn" class="btn btn-primary">Zapisz</button>
+                    <button type="button" id="cancel-slot-rename-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="confirm-slot-rename-btn" class="btn btn-primary">Zapisz</button>
                 </div>
             </div>
 
-            <!-- Slot Clear Confirmation Modal -->
-            <div id="slot-clear-modal" class="modal hidden" style="max-width: 400px">
+            <div
+                id="slot-clear-modal"
+                class="modal modal-narrow hidden"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="slot-clear-title"
+                aria-describedby="slot-clear-desc"
+            >
                 <div class="modal-header">
-                    <h3>Usuń profil</h3>
+                    <h2 id="slot-clear-title">Usuń profil</h2>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" id="slot-clear-desc">
                     <p>Czy na pewno chcesz usunąć ten profil?</p>
-                    <p id="slot-clear-name" style="font-weight: bold; margin-top: 10px"></p>
-                    <p style="font-size: 0.9em; color: var(--text-muted); margin-top: 5px">
-                        Bieżące wyliczenie pozostanie bez zmian.
-                    </p>
+                    <p id="slot-clear-name" class="dialog-name"></p>
+                    <p class="note">Bieżące wyliczenie pozostanie bez zmian.</p>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-slot-clear-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="confirm-slot-clear-btn" class="btn btn-danger">Usuń</button>
+                    <button type="button" id="cancel-slot-clear-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="confirm-slot-clear-btn" class="btn btn-danger">Usuń</button>
                 </div>
             </div>
 
             <!-- Switching profiles while the current work is in no profile -->
-            <div id="slot-switch-modal" class="modal hidden" style="max-width: 440px">
+            <div
+                id="slot-switch-modal"
+                class="modal modal-narrow hidden"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="slot-switch-title"
+                aria-describedby="slot-switch-desc"
+            >
                 <div class="modal-header">
-                    <h3>Niezapisane wyliczenie</h3>
+                    <h2 id="slot-switch-title">Niezapisane wyliczenie</h2>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" id="slot-switch-desc">
                     <p>
                         Bieżące wyliczenie nie jest zapisane w żadnym profilu. Przełączenie na
-                        <strong id="slot-switch-target"></strong> zastąpi je.
+                        <strong id="slot-switch-target" class="dialog-name-inline"></strong> zastąpi je.
                     </p>
-                    <p
-                        id="slot-switch-full"
-                        class="hidden"
-                        style="font-size: 0.9em; color: var(--text-muted); margin-top: 5px"
-                    >
+                    <p id="slot-switch-full" class="note hidden">
                         Wszystkie sloty są zajęte — aby zachować bieżące wyliczenie, użyj najpierw
                         „Eksport JSON”.
                     </p>
                 </div>
                 <div class="modal-footer">
-                    <button id="cancel-slot-switch-btn" class="btn btn-ghost">Anuluj</button>
-                    <button id="discard-slot-switch-btn" class="btn btn-danger">
-                        Przełącz bez zapisu
-                    </button>
-                    <button id="save-slot-switch-btn" class="btn btn-primary">
-                        Zapisz i przełącz
-                    </button>
+                    <button type="button" id="cancel-slot-switch-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="discard-slot-switch-btn" class="btn btn-danger">Przełącz bez zapisu</button>
+                    <button type="button" id="save-slot-switch-btn" class="btn btn-primary">Zapisz i przełącz</button>
                 </div>
             </div>
-        </div>
 
-        <!-- Date Selection Modal -->
-        <div id="date-modal" class="modal hidden">
-            <div class="modal-header">
-                <h3>Wybierz Okres</h3>
-                <button id="date-modal-close" class="btn-icon">✕</button>
-            </div>
-            <div class="modal-body" style="text-align: center">
-                <div id="calendar-view" class="calendar-container">
-                    <!-- Injected via JS -->
+            <div id="date-modal" class="modal modal-narrow hidden" role="dialog" aria-modal="true" aria-labelledby="date-modal-title">
+                <div class="modal-header modal-header-row">
+                    <h2 id="date-modal-title">Wybierz okres</h2>
+                    <button type="button" id="date-modal-close" class="btn-icon" aria-label="Zamknij">
+                        <span aria-hidden="true">✕</span>
+                    </button>
                 </div>
-                <div class="custom-range-box">
-                    <label class="range-label">Niestandardowy zakres (od – do)</label>
-                    <div class="range-inputs">
-                        <input type="date" id="range-from" min="2000-01-01" max="2100-12-31" />
-                        <span>–</span>
-                        <input type="date" id="range-to" min="2000-01-01" max="2100-12-31" />
+                <div class="modal-body">
+                    <!-- Year and months, drawn by js/app.js -->
+                    <div id="calendar-view" class="calendar-container"></div>
+                    <fieldset class="custom-range-box" data-submit="apply-range-btn">
+                        <legend class="range-label">Niestandardowy zakres</legend>
+                        <div class="range-inputs">
+                            <label class="range-field">
+                                <span>Od</span>
+                                <input type="date" id="range-from" min="2000-01-01" max="2100-12-31" aria-describedby="range-error" />
+                            </label>
+                            <span class="range-dash" aria-hidden="true">–</span>
+                            <label class="range-field">
+                                <span>Do</span>
+                                <input type="date" id="range-to" min="2000-01-01" max="2100-12-31" aria-describedby="range-error" />
+                            </label>
+                        </div>
+                        <p id="range-error" class="field-error range-error hidden" role="alert"></p>
+                        <button type="button" id="apply-range-btn" class="btn btn-primary full-width">Zastosuj zakres</button>
+                    </fieldset>
+                    <div class="standard-box">
+                        <button type="button" id="set-standard-btn" class="btn btn-secondary full-width">
+                            Ustaw standardowy okres (30 dni)
+                        </button>
                     </div>
-                    <p id="range-error" class="range-error hidden" role="alert"></p>
-                    <button id="apply-range-btn" class="btn btn-primary full-width">
-                        Zastosuj Zakres
-                    </button>
-                </div>
-                <div
-                    style="
-                        margin-top: 20px;
-                        border-top: 1px solid var(--border-color);
-                        padding-top: 15px;
-                    "
-                >
-                    <button id="set-standard-btn" class="btn btn-secondary full-width">
-                        Ustaw Standardowy (30 dni)
-                    </button>
                 </div>
             </div>
         </div>
