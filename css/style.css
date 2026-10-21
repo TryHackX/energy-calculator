@@ -39,10 +39,17 @@
 body {
     background-color: var(--bg-dark);
     color: var(--text-main);
+    /* No web font is downloaded: Inter is used when it is installed locally,
+       otherwise the system UI font. */
     font-family:
         Inter,
+        system-ui,
         -apple-system,
         BlinkMacSystemFont,
+        "Segoe UI",
+        Roboto,
+        "Helvetica Neue",
+        Arial,
         sans-serif;
     line-height: 1.5;
     height: 100vh;
