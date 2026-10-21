@@ -126,8 +126,7 @@ function switchTariffType(type) {
     if (!TARIFF_TYPES.includes(type) || type === tariffDialog.type) return;
     tariffDialog.drafts[tariffDialog.type] = readTariffBlock(tariffDialog.type);
     tariffDialog.type = type;
-    hideTariffError();
-    delete byId("tariff-modal").dataset.submitted; // the other type's form starts without messages
+    hideTariffError(); // the other type's form is drawn anew and starts without messages
     setActiveTypeButton(type);
     populateTariffConfig(type, valuesFor(type));
 }
@@ -160,7 +159,7 @@ export function showTariffError(message, day = null) {
         box.setAttribute("role", "alert");
         area.insertAdjacentElement("afterend", box);
     }
-    byId("tariff-modal").dataset.submitted = "1";
+    revealAll(area);
     if (day && tariffDialog.type === "variableX") selectDayTab(day);
     quietly(validateTariffForm);
     box.replaceChildren(warnIcon(), document.createTextNode(message));
@@ -387,7 +386,6 @@ export function openTariffModal(saved = null, { firstRun = false } = {}) {
     const type = saved && TARIFF_TYPES.includes(saved.type) ? saved.type : "fixed";
     tariffDialog = { saved, drafts: {}, type };
     const dlg = byId("tariff-modal");
-    delete dlg.dataset.submitted;
     // first run: the default tariff is already in use; closing the dialog in any way keeps it
     byId("tariff-first-run").classList.toggle("hidden", !firstRun);
     dlg.setAttribute("aria-describedby", firstRun ? "tariff-modal-desc tariff-first-run" : "tariff-modal-desc");
@@ -408,8 +406,6 @@ export function openTariffModal(saved = null, { firstRun = false } = {}) {
 const DEVICE_FIELDS = ["dev-name", "dev-power", "dev-qty"];
 
 export function openDeviceModal(device = null) {
-    const dlg = byId("device-modal");
-    delete dlg.dataset.submitted;
     byId("device-modal-title").textContent = device ? "Edytuj urządzenie" : "Dodaj urządzenie";
     byId("save-device-btn").dataset.editId = device ? device.id : "";
     byId("dev-name").value = device ? device.name : "";
@@ -448,7 +444,7 @@ export function collectDeviceForm() {
 // every message is shown and the focus moves to the first field to correct. Returns true if valid.
 export function validateDeviceForm({ submit = false } = {}) {
     const dlg = byId("device-modal");
-    if (submit) dlg.dataset.submitted = "1";
+    if (submit) revealAll(dlg);
     const run = () => {
         const r = checkDeviceForm(collectDeviceForm());
         fieldMessage(byId("dev-name"), r.fields.name);
@@ -570,11 +566,20 @@ function setMessage(el, text) {
     el.classList.toggle("hidden", !text);
 }
 
-const isShownHost = (host) => host.dataset.shown === "1" || !!host.closest("[data-submitted]");
+const isShownHost = (host) => host.dataset.shown === "1";
 
 function resetHost(host) {
     delete host.dataset.shown;
     delete host.dataset.dirty;
+}
+
+// A save attempt: every field, row and list there is now shows its messages (rows added later
+// stay quiet until they are filled in). The ZmiennaX bulk tab is not part of the saved tariff.
+function revealAll(root) {
+    root.querySelectorAll(".zone-row, .schedule-row, .zone-list, .schedule-list, input[id]").forEach((h) => {
+        if (h.closest("#varx-bulk")) return;
+        if (h.matches(".zone-row, .schedule-row, .zone-list, .schedule-list") || FIELD_IDS.has(h.id)) h.dataset.shown = "1";
+    });
 }
 
 function markInvalid(input, on) {
