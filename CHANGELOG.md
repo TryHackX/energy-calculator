@@ -9,11 +9,11 @@
   urządzenie; taryfa → taryfa domyślna, okres → standardowe 30 dni), strona pokazuje komunikat
   z listą zmian, a kopia pierwotnych wartości zostaje pod kluczem `kwh_backup`. Wcześniej np.
   `kwh_tariff = "{"`, harmonogram bez dni (przyjmowany przez import w 1.0.0) albo zablokowana
-  pamięć przeglądarki zostawiały martwą stronę — razem z nieaktywnym „Przywróć Domyślne”.
+  pamięć przeglądarki zostawiały martwą stronę — razem z nieaktywnym „Przywróć domyślne”.
 - **Zablokowana lub pełna pamięć przeglądarki:** kalkulator działa dalej w pamięci karty
   i informuje o tym po polsku. Zmiana obejmująca kilka kluczy (np. import) zapisuje się w całości
   albo wcale — nigdy nowa taryfa ze starymi urządzeniami.
-- **„Przywróć Domyślne” usuwa tylko dane kalkulatora** (taryfę, urządzenia, okres, wskazanie
+- **„Przywróć domyślne” usuwa tylko dane kalkulatora** (taryfę, urządzenia, okres, wskazanie
   aktywnego profilu) zamiast całego `localStorage` domeny — dane innych stron z tej samej domeny
   (np. GitHub Pages) zostają. Przywrócenie i import nie przeładowują już strony.
 - **Dwie otwarte karty:** karta odświeża widok, gdy druga zmieni dane, i zamyka okno wypełnione
@@ -22,11 +22,15 @@
 
 ### Profile (quick save)
 - **Przełączenie profilu nie zastępuje niezapisanej pracy bez pytania.** Gdy bieżące wyliczenie
-  nie jest zapisane w żadnym profilu (po imporcie, „Przywróć Domyślne” albo usunięciu aktywnego
+  nie jest zapisane w żadnym profilu (po imporcie, „Przywróć domyślne” albo usunięciu aktywnego
   profilu), kalkulator pyta: zapisać je w wolnym slocie i przełączyć, przełączyć bez zapisu,
   czy anulować.
 - „Zapisano:” w podpowiedzi slotu pokazuje czas ostatniej zmiany profilu, a nie ostatniego
   otwarcia strony. Nazwa profilu skracana do 24 znaków nie rozcina już emoji.
+- **Zmiana nazwy i usuwanie profilu przyciskami `✎` i `✕` obok slotu** — z klawiatury i na
+  telefonie. Wcześniej nazwę zmieniało się tylko dwuklikiem (podpowiedź była jedynie w dymku),
+  a `✕` (14 × 13 px) leżał wewnątrz przycisku przełączania, więc chybienie przełączało profil.
+  Dwuklik nadal działa.
 
 ### Obliczenia
 - **Długi zakres dat nie zawiesza karty.** Silnik liczy wartości każdego dnia tygodnia raz
@@ -66,8 +70,8 @@
   zapisywane jako 1 lub 2. Liczby w zapisie wykładniczym i szesnastkowym („0x10”) nie są liczbami
   także w pliku (takie urządzenie jest pomijane i wymieniane w komunikacie); przecinek dziesiętny
   („1,5”) jest przyjmowany wszędzie tam, gdzie wolno ułamki.
-- Urządzenia nie da się zapisać bez żadnego przedziału godzin, a przyciski „+ Dodaj Godziny”
-  i „+ Dodaj Strefę” wyłączają się na limicie zamiast po cichu nie działać.
+- Urządzenia nie da się zapisać bez żadnego przedziału godzin, a przyciski „+ Dodaj godziny”
+  i „+ Dodaj strefę” wyłączają się na limicie zamiast po cichu nie działać.
 - **Limit stref to naprawdę 8** — wcześniej formularz zatrzymywał się na 7, więc poprawnej taryfy
   z 8 strefami (np. z importu) nie dało się zapisać.
 - **Okno taryfy:** przełączanie typu nie przywraca wartości domyślnych innego typu (wpisane i
@@ -97,17 +101,93 @@
 - **Eksport zawiera też wybrany okres**, a nazwa pliku ma datę lokalną (wcześniej UTC — w nocy
   dzień wcześniejszą). Eksport bez okresu (z 1.0.x) zostawia przy imporcie bieżący okres.
 
+### Obsługa z klawiatury i czytniki ekranu
+- **Enter uruchamia tylko element, na którym jest fokus.** Wcześniej Enter w otwartym oknie
+  zawsze klikał jego przycisk zatwierdzenia: „Anuluj” + Enter usuwał urządzenie, Enter, Enter na
+  „Usuń” albo „Przywróć domyślne” od razu potwierdzał, a Enter na „Zmienna (strefy)” zamykał
+  okno i zapisywał inną taryfę. W polu tekstowym Enter zatwierdza formularz tego pola („Zapisz”,
+  w edycji zbiorczej ZmiennaX „Zastosuj zmiany”, w zakresie dat „Zastosuj zakres”).
+- **Okna dialogowe** mają rolę i tytuł dla czytników ekranu; po otwarciu fokus jest w oknie
+  (w potwierdzeniach usunięcia na „Anuluj”), Tab nie wychodzi poza okno, strona pod oknem jest
+  nieaktywna i się nie przewija, Esc i kliknięcie obok anulują, a po zamknięciu fokus wraca do
+  przycisku, który otworzył okno — także gdy lista została w międzyczasie przerysowana (po
+  zapisaniu urządzenia na jego „Edytuj”, po usunięciu na następne urządzenie).
+- **Wszystko da się obsłużyć z klawiatury:** dni tygodnia przedziałów godzin to prawdziwe pola
+  wyboru (Tab, spacja), miesiące w oknie okresu i sloty profili to przyciski, dni taryfy
+  ZmiennaX to zakładki (strzałki, Home, End). Wcześniej dni tygodnia, miesiące oraz zapis,
+  przełączanie i zmiana nazwy profilu działały tylko myszą — z klawiatury nie dało się zapisać
+  drugiego przedziału godzin.
+- Każde pole ma etykietę, przyciski z ikonami mają nazwy („Zmień okres rozliczeniowy”, „Usuń
+  strefę 2”, „Edytuj: Pompa”), wybrany typ taryfy, miesiąc, dzień i aktywny profil są
+  odczytywane; jeden nagłówek h1 i nagłówki bez przeskoków; ozdobne znaki (⚡, ⚙, 📅) są pomijane
+  przez czytniki ekranu.
+
+### Komunikaty walidacji
+- **Komunikat stoi przy tym, czego dotyczy:** pod polem, w wierszu strefy lub przedziału godzin
+  („Nakłada się na przedział 1 (pon 22:00–00:00)”) albo pod listą (luka między strefami).
+  Wcześniej jedno pole komunikatu wisiało zawsze między pierwszym a drugim wierszem, także gdy
+  problem był w trzecim.
+- Komunikat pojawia się po zmianie i opuszczeniu pola (albo przy próbie zapisu) i znika od razu
+  po poprawieniu — okno nowego urządzenia nie otwiera się już z czerwonymi polami, a edycja
+  zbiorcza ZmiennaX nie zaczyna się od komunikatu o brakującej cenie. Czytniki ekranu odczytują
+  nowe komunikaty, pola z błędem są tak oznaczone, a nieudany zapis przenosi fokus do pierwszego
+  pola do poprawy. Pusty zakres dat i pusta nazwa profilu mają komunikat tekstowy, nie tylko
+  czerwoną ramkę.
+- Dzień taryfy ZmiennaX z błędem jest oznaczony na swojej zakładce. Błąd zapisu taryfy ma ten
+  sam wygląd co pozostałe komunikaty i znika, gdy formularz jest poprawny.
+- Nowe wiersze stref i przedziałów godzin (poza pierwszym) startują puste zamiast 00:00–00:00,
+  więc nie zgłaszają kolizji, zanim cokolwiek zostanie wpisane.
+
+### Okna i układ strony
+- **Okna nie skaczą:** są przypięte u góry ekranu i rosną w dół, więc pojawiający się
+  komunikat nie przesuwa przycisku, w który się celuje (wcześniej okno centrowało się na nowo
+  przy każdej zmianie). Na niskim ekranie (telefon poziomo, powiększenie 200 %) przewija się
+  całe okno — wcześniej dół okna wyboru okresu (zakres dat i oba przyciski) był nieosiągalny.
+- **Pierwsze uruchomienie:** domyślna taryfa (stała 1,18 zł/kWh) obowiązuje od razu, a okno taryfy
+  to mówi; zamknięcie go w dowolny sposób (Esc, kliknięcie obok, „Zostaw domyślną”) ją zostawia.
+  Wcześniej okno miało być obowiązkowe, a i tak dawało się zamknąć. Okno taryfy ma „Anuluj”.
+- **Długa nazwa urządzenia bez spacji nie rozszerza już strony** (wcześniej np. kod modelu
+  ze 120 znaków robił stronę szeroką na ~2200 px i chował wszystkie przyciski Edytuj/Usuń poza
+  ekranem); kwota nie wchodzi już pod „Edytuj”, liczby nie są dzielone w środku; przy szerokości
+  320 px (powiększenie 400 %) nic nie wystaje poza ekran.
+- Telefon: okno taryfy nie przewija się w bok, wiersze stref się zawijają, zakładka edycji
+  zbiorczej („Wszystkie dni”, wcześniej „ALL”) jest widoczna.
+- Na ekranach dotykowych przyciski mają co najmniej 44 × 44 px, a pola 44 px wysokości.
+
 ### Wyświetlanie
 - **Polski zapis liczb wszędzie:** przecinek dziesiętny, grupowanie cyfr („12 345,50 zł”,
   „1 500 W × 2 szt.”), bez „1e+21”; połówki są zaokrąglane w górę bez błędów zapisu binarnego
   (0,115 zł → 0,12 zł, wcześniej 0,11 zł).
 - Po otwarciu strony od razu widać właściwe wartości — bez mignięcia „0.00 zł” i „(30 dni)”
   przez pierwsze 100 ms (a w jednym przypadku pierwszego uruchomienia zera zostawały na stałe).
+- Pod podsumowaniem kosztów widać używaną taryfę (np. „Taryfa: Zmienna (strefy), 4 strefy,
+  1,05–1,20 zł/kWh”).
+- **Kontrast zgodny z WCAG AA** (zmierzony na kolorach wyliczonych przez przeglądarkę, także
+  w oknach z komunikatami): zaznaczone dni, kwoty, opisy przedziałów godzin, pusty slot, przyciski
+  „Zapisz” i „Usuń” (także po najechaniu), komunikaty błędów i krawędzie pól.
+- **Tryb wysokiego kontrastu Windows:** zaznaczony dzień, typ taryfy, zakładka, miesiąc
+  i aktywny profil mają kolor wyróżnienia systemu — wcześniej wyglądały jak niezaznaczone.
+- Przy ustawieniu „ogranicz ruch” (prefers-reduced-motion) okna nie wjeżdżają, a pola nie
+  drgają.
+- Teksty po polsku i w jednej konwencji (wielka litera tylko na początku: „Dodaj urządzenie”,
+  „Przywróć domyślne”), poprawna odmiana („1 przedział godzin”, „2 przedziały godzin”,
+  „5 przedziałów godzin” zamiast „1 harmonogramów”), jeden tekst pustej listy.
 
-### Prywatność
+### Wydruk / PDF
+- Pierwsza strona nie jest już pusta pod podsumowaniem, urządzenie nie jest dzielone między
+  strony, a urządzenia mają układ jak na komputerze, nie telefonu (22 urządzenia: 4 strony
+  zamiast 6).
+- Nagłówek wydruku mówi, z czego wynikają kwoty: data wydruku, profil, okres z liczbą dni
+  i taryfa ze wszystkimi strefami i cenami. Papier zostaje biały.
+
+### Prywatność i bezpieczeństwo
 - **Strona nie łączy się już z Google Fonts** — wcześniej każda wizyta wysyłała do Google adres IP
   odwiedzającego, wbrew zapowiedzi „bez wysyłania danych”. Inter jest używany, jeśli jest
   zainstalowany w systemie, w przeciwnym razie czcionka systemowa.
+- **Ścisła polityka Content-Security-Policy** (`<meta>`): tylko skrypty, style i obrazy z tej
+  samej strony, bez skryptów i stylów inline, bez wtyczek i wysyłania formularzy. Wymagało to
+  usunięcia `onclick` z HTML-a i stylów zapisanych w atrybutach; strona działa pod tą polityką
+  bez żadnego naruszenia.
 
 ### Testy i CI
 - Testy w `tests/` (`node --test tests/`, wbudowany runner Node.js, bez zależności): silnik wobec

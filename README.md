@@ -19,7 +19,7 @@ w systemie, a w przeciwnym razie czcionki systemowej).
   - Przełączanie typu w oknie taryfy nie kasuje wartości pozostałych typów — wpisane lub
     wcześniej zapisane strefy i cena wracają po powrocie do danego typu.
 - **Podsumowanie kosztów** — dziennie / miesięcznie / rocznie (kWh i zł), w polskim zapisie liczb
-  (przecinek dziesiętny, grupowanie cyfr: „12 345,50 zł”).
+  (przecinek dziesiętny, grupowanie cyfr: „12 345,50 zł”), z opisem używanej taryfy.
 - **Wybór okresu rozliczeniowego** (daty od 2000-01-01 do 2100-12-31):
   - standardowe 30 dni,
   - konkretny miesiąc kalendarzowy (dokładna liczba dni i układ dni tygodnia),
@@ -33,14 +33,37 @@ w systemie, a w przeciwnym razie czcionki systemowej).
   - klik w pusty slot → zapisuje bieżące wyliczenie,
   - klik w zapisany slot → przełącza na ten profil; aktywny profil jest automatycznie
     dopisywany na bieżąco, a jeśli bieżące wyliczenie nie jest zapisane w żadnym profilu
-    (np. po imporcie, „Przywróć Domyślne” albo usunięciu aktywnego profilu), kalkulator
+    (np. po imporcie, „Przywróć domyślne” albo usunięciu aktywnego profilu), kalkulator
     najpierw pyta: zapisać je w wolnym slocie, przełączyć bez zapisu czy anulować,
-  - dwuklik → zmiana nazwy profilu (do 24 znaków), `✕` → usunięcie slotu,
+  - przycisk `✎` obok zapisanego slotu (albo dwuklik na slocie) → zmiana nazwy profilu
+    (do 24 znaków), `✕` obok slotu → usunięcie profilu (po potwierdzeniu),
   - „Zapisano:” w podpowiedzi slotu to czas ostatniej zmiany profilu.
 - **Eksport / import JSON** — kopia zapasowa lub przeniesienie konfiguracji (taryfa, urządzenia
   i wybrany okres; profile nie są eksportowane).
-- **Wydruk / PDF** — dedykowany arkusz stylów do druku.
-- **Walidacja** — kolizje godzin, luki w pokryciu doby, brakujące lub błędne ceny, puste godziny.
+- **Wydruk / PDF** — osobny arkusz stylów do druku: nagłówek z datą wydruku, profilem, okresem
+  i taryfą (wszystkie strefy i ceny), urządzenia w układzie jak na komputerze, nigdy dzielone
+  między strony.
+- **Walidacja** — kolizje godzin, luki w pokryciu doby, brakujące lub błędne ceny, puste godziny;
+  komunikat pojawia się przy polu, wierszu albo liście, której dotyczy (po opuszczeniu pola lub
+  przy próbie zapisu) i znika od razu po poprawieniu.
+
+## Dostępność
+
+- **Obsługa z klawiatury:** Tab / Shift+Tab przechodzą przez wszystkie elementy (dni tygodnia,
+  miesiące, sloty profili, zakładki dni taryfy ZmiennaX — te ostatnie strzałkami, Home i End),
+  spacja zaznacza dzień, Enter uruchamia element z fokusem, a w polu tekstowym zatwierdza
+  formularz tego pola (np. „Zapisz”, „Zastosuj zakres”). Enter nigdy nie potwierdza usunięcia
+  ani przywrócenia ustawień „z daleka” — w oknach potwierdzenia fokus startuje na „Anuluj”.
+- **Okna dialogowe:** fokus wchodzi do okna i w nim zostaje, Esc albo kliknięcie obok anulują
+  (nigdy nie zatwierdzają), po zamknięciu fokus wraca na przycisk, który okno otworzył. Strona
+  pod oknem jest nieaktywna i się nie przewija.
+- **Czytniki ekranu:** pola mają etykiety, przyciski z ikonami nazwy, okna rolę i tytuł,
+  zaznaczenia są odczytywane, nowe komunikaty walidacji są czytane na głos.
+- **Wygląd:** kontrast tekstu i krawędzi pól zgodny z WCAG AA, zaznaczenia widoczne w trybie
+  wysokiego kontrastu Windows, bez animacji przy ustawieniu „ogranicz ruch”, układ bez
+  przewijania w bok od 320 px szerokości (powiększenie 400 %), okna przewijane w całości na
+  niskich ekranach (telefon poziomo, powiększenie 200 %), na ekranach dotykowych elementy co
+  najmniej 44 × 44 px.
 
 ## Zasady i limity
 
@@ -68,7 +91,7 @@ usterki są poprawiane, a strona wymienia każdą zmianę (zob. „Dane w przegl
 
 ## Dane w przeglądarce
 
-- Kalkulator używa tylko kluczy `kwh_*` w `localStorage`. „Przywróć Domyślne” usuwa wyłącznie
+- Kalkulator używa tylko kluczy `kwh_*` w `localStorage`. „Przywróć domyślne” usuwa wyłącznie
   bieżące dane (taryfę, urządzenia, okres, wskazanie aktywnego profilu) — zapisane profile
   zostają, a dane innych stron z tej samej domeny (np. GitHub Pages) nie są ruszane.
 - Przy starcie zapisane dane są sprawdzane tymi samymi zasadami. Dane z wcześniejszej wersji
@@ -162,6 +185,10 @@ Następnie otwórz `http://localhost:8080` (lub odpowiedni adres).
 
 Działa też od ręki na **GitHub Pages** — Settings → Pages → Deploy from branch → `main` / root.
 
+Strona ma ścisłą politykę Content-Security-Policy w `<meta>` (tylko własne skrypty, style
+i obrazy, bez kodu i stylów inline). Ochrony przed osadzaniem w ramce (`frame-ancestors`) nie da
+się ustawić w `<meta>` — jeśli jest potrzebna, serwer musi wysłać ją w nagłówku.
+
 ## Testy
 
 Testy silnika, zasad, importu, formatowania liczb i zabezpieczeń zapisu — bez zależności,
@@ -179,14 +206,15 @@ jako adnotacje na stronie przebiegu.
 ## Struktura projektu
 
 ```
-index.html          # struktura UI + modale
-css/style.css       # style (dark mode) + arkusz wydruku
+index.html          # struktura UI + okna dialogowe
+css/style.css       # style (dark mode), wysoki kontrast, ograniczony ruch, arkusz wydruku
 js/app.js           # start aplikacji, taryfy, okresy, eksport/import
 js/calculator.js    # silnik obliczeń (strefy, harmonogramy, liczba dni tygodnia w okresie)
 js/rules.js         # wspólne zasady: limity, format liczb i godzin, strefy, harmonogramy, import
 js/calendar.js      # arytmetyka kalendarza (dni, dni tygodnia, lata przestępne)
 js/format.js        # liczby, kwoty, daty i długość okresu po polsku
-js/ui.js            # renderowanie listy urządzeń, modale, walidacja formularzy
+js/ui.js            # lista urządzeń, okna taryfy i urządzenia, komunikaty walidacji
+js/dialog.js        # okna dialogowe: fokus, klawiatura (Tab, Esc, Enter), blokada przewijania
 js/slots.js         # quick save — 3 sloty profili
 js/state.js         # dane w localStorage, sprawdzane przy odczycie
 js/storage.js       # dostęp do localStorage odporny na blokadę i brak miejsca
