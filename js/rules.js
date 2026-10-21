@@ -47,7 +47,7 @@ export const TARIFF_DEFAULTS = Object.freeze({
     varX_Weekend: WEEKEND_ZONES,
 });
 
-// The tariff of a first run and of "Przywróć Domyślne": fixed 1.18 zł/kWh, plus the starting zones
+// The tariff of a first run and of "Przywróć domyślne": fixed 1.18 zł/kWh, plus the starting zones
 // of the other two types (so the dialog shows them when the type is switched).
 export function defaultTariff() {
     return {

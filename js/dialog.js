@@ -31,7 +31,7 @@ function isShown(el) {
     );
 }
 
-export function focusables(root) {
+function focusables(root) {
     return Array.from(root.querySelectorAll(FOCUSABLE)).filter((el) => !el.disabled && el.tabIndex >= 0 && isShown(el));
 }
 
@@ -103,8 +103,6 @@ export function closeDialog() {
     if (was) queueMicrotask(() => restoreFocus(was));
     return open.length > 0;
 }
-
-export const openDialogId = () => (current ? current.el.id : null);
 
 // Redraws a part of the page (the device list, the profile bar). If the focus was on a control in
 // it, the focus moves to the redrawn control with the same data-focus-key (or its fallback), so a

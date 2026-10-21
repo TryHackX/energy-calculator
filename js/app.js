@@ -52,7 +52,7 @@ const STORAGE_FULL =
 
 // ---------------------------------------------------------------------------------------------
 // Start: every control is wired before any stored data is read, so a broken value can never
-// leave dead buttons (including "Przywróć Domyślne"). Then the data is checked and drawn once.
+// leave dead buttons (including "Przywróć domyślne"). Then the data is checked and drawn once.
 // ---------------------------------------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", start);
 
