@@ -9,10 +9,16 @@ import { DAYS } from "./helpers.mjs";
 
 // refused: RuleError whose message matches `re`; `why` (optional) must match one of its problems
 function refused(data, re, why = null) {
+    let label;
+    try {
+        label = JSON.stringify(data).slice(0, 80);
+    } catch {
+        label = "(too deep to print)"; // Node 22/24 cannot stringify 100 000 nested arrays
+    }
     assert.throws(
         () => normalizeImport(data),
         (e) => e instanceof RuleError && re.test(e.message) && (!why || (e.problems || []).some((p) => why.test(p))),
-        JSON.stringify(data).slice(0, 80),
+        label,
     );
 }
 const device = (o = {}) => ({ id: "a1", name: "Lodówka", power: 100, qty: 1, schedule: [{ from: "00:00", to: "00:00", days: [...DAYS] }], ...o });
@@ -35,7 +41,11 @@ test("nothing usable left: refused, and the reasons are listed", () => {
     refused({ devices: [device({ power: "abc" })] }, NOTHING, /Żadne urządzenie z pliku nie nadawało się do wczytania/);
     refused({ tariff: "x", devices: 5 }, NOTHING, /Lista urządzeń ma nieprawidłowy zapis/);
     refused(JSON.parse('{"devices":[{"id":"x","name":"n","__proto__":{"power":5,"qty":1},"schedule":[]}]}'), NOTHING, /Moc musi być liczbą/);
-    refused(JSON.parse('{"devices":' + "[".repeat(100000) + "]".repeat(100000) + "}"), NOTHING, /Urządzenie 1: Nieprawidłowy zapis/);
+    // 100 000 nested arrays, built in JS: JSON.parse of such a text overflows the stack on Node 22/24 (the page catches
+    // that as "not a valid JSON file"); here the point is that normalizeImport never walks into the nesting
+    let deep = [];
+    for (let i = 0; i < 100000; i++) deep = [deep];
+    refused({ devices: deep }, NOTHING, /Urządzenie 1: Nieprawidłowy zapis/);
 });
 
 test("prototype keys never become values", () => {
