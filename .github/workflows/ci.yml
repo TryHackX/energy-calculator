@@ -1,0 +1,50 @@
+# Tests of the calculator (tests/, Node's built-in test runner, no dependencies) under Node 22 and
+# 24, once in UTC and once in Europe/Warsaw (daylight saving time). Failing tests are listed as
+# annotations on the run page and in the job summary, so they can be read without the job log.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: node --test tests/ (TZ=UTC)
+        env:
+          TZ: UTC
+        run: >-
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./tests/github-reporter.mjs --test-reporter-destination=stdout
+          tests/
+
+      - name: node --test tests/ (TZ=Europe/Warsaw)
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Europe/Warsaw
+        run: >-
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./tests/github-reporter.mjs --test-reporter-destination=stdout
+          tests/
