@@ -173,14 +173,16 @@ legend {
     font-size: 0.7rem;
     color: var(--text-muted);
 }
+/* minmax(0, …): a long unbroken word (e.g. a model code as a device name) can never make a
+   column, and with it the page, wider than the screen */
 .dashboard-grid {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
 }
 @media (min-width: 768px) {
     .dashboard-grid {
-        grid-template-columns: 350px 1fr;
+        grid-template-columns: 350px minmax(0, 1fr);
     }
 }
 .card {
@@ -241,6 +243,12 @@ legend {
     display: block;
     font-size: 0.8rem;
 }
+/* A device row: name and schedule (they wrap, also inside a long unbroken word), its figures
+   (as wide as the numbers need, so a price never slides under "Edytuj"), its buttons. When the
+   list is narrow (phone, tablet, the 768-1024 px desktop) the three parts are stacked. */
+.device-list {
+    container-type: inline-size;
+}
 .device-items {
     list-style: none;
     display: flex;
@@ -251,40 +259,94 @@ legend {
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     padding: 16px;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    gap: 12px 16px;
     transition: transform 0.1s;
 }
 .device-item:hover {
     border-color: var(--accent);
+}
+.dev-info {
+    flex: 1 1 14rem;
+    min-width: 0;
 }
 .dev-name {
     font-size: 1rem;
     color: #fff;
     margin-bottom: 4px;
 }
+.dev-name,
+.dev-meta,
+.sch-item {
+    overflow-wrap: anywhere;
+}
 .dev-meta {
     font-size: 0.85rem;
 }
 .dev-actions {
     display: flex;
+    flex: 0 0 auto;
     gap: 8px;
+    margin-left: auto;
 }
 .dev-financials {
     display: flex;
     flex-direction: column;
+    flex: 0 0 auto;
     gap: 4px;
-    min-width: 250px;
-    margin-right: 12px;
+    min-width: 0;
 }
 .fin-row {
     display: grid;
-    grid-template-columns: 80px 1fr 100px;
+    grid-template-columns: auto minmax(max-content, 1fr) max-content;
     gap: 12px;
     align-items: center;
     font-size: 0.9rem;
     padding: 2px 0;
     border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+}
+@container (max-width: 560px) {
+    .device-item {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .dev-info,
+    .dev-financials {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+    /* label, kWh and price on one line while they fit; a number is never split, the price
+       moves to the next line instead */
+    .fin-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 8px;
+    }
+    .fin-label {
+        flex: 0 0 auto;
+        min-width: 56px;
+    }
+    .fin-row .fin-val {
+        flex: 1 0 auto;
+    }
+    .fin-row .fin-price {
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+    .dev-actions {
+        justify-content: center;
+        gap: 10px;
+        margin-left: 0;
+    }
+    .dev-actions .btn {
+        flex: 1;
+        max-width: 170px;
+        text-align: center;
+        padding: 8px;
+    }
 }
 .fin-row:last-child {
     border-bottom: none;
@@ -1016,10 +1078,6 @@ input[type="number"] {
     margin-bottom: 4px;
 }
 @media (max-width: 768px) {
-    .dev-financials {
-        margin-right: 0;
-        margin-bottom: 8px;
-    }
     .app-header {
         flex-direction: column;
         align-items: center;
@@ -1053,20 +1111,6 @@ input[type="number"] {
     }
     .card h2 {
         font-size: 1.1rem;
-    }
-    .device-item {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-    .dev-info {
-        margin-right: 0;
-    }
-    .dev-financials {
-        width: 100%;
-    }
-    .dev-actions {
-        justify-content: flex-end;
     }
     .stat-item .label {
         justify-content: space-between;
@@ -1105,8 +1149,10 @@ input[type="number"] {
         text-align: left;
         width: 100%;
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         align-items: baseline;
+        gap: 0 12px;
     }
     button,
     input {
@@ -1745,20 +1791,6 @@ input[type="number"] {
     .card-header .btn {
         width: 100%;
         padding: 10px;
-    }
-    .dev-actions {
-        justify-content: center;
-        gap: 10px;
-    }
-    .dev-actions .btn {
-        flex: 1;
-        max-width: 170px;
-        text-align: center;
-        padding: 8px;
-    }
-    .fin-row {
-        grid-template-columns: minmax(56px, auto) 1fr auto;
-        gap: 8px;
     }
     .period-footnote {
         text-align: left;
