@@ -1,27 +1,39 @@
-// Dialogs. Every dialog of the page lives in #modal-container (index.html) and is opened and closed
-// only through this module, so all of them behave the same way:
-//   - opening moves the focus into the dialog (its first field, or "Anuluj" in a confirmation),
-//     makes the page behind it inert and stops it from scrolling;
-//   - Tab and Shift+Tab stay inside the dialog;
-//   - Escape and a click outside the dialog cancel it (they never confirm anything);
-//   - Enter activates only the focused control. In a text field it submits that field's form: the
-//     button named by the nearest data-submit attribute (e.g. "Zapisz", "Zastosuj zakres");
-//   - closing returns the focus to the control that opened the dialog or, when the page was redrawn
-//     meanwhile, to the control that replaced it (the same data-focus-key), else to a fallback.
+import { byId, isElement } from "./dom.js";
 
 const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
 const TEXT_FIELD =
     'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="image"])';
 
-const byId = (id) => document.getElementById(id);
 const container = () => byId("modal-container");
 
-let current = null; // { el, opener, keys, returnTo }
+let current = null;
 let pressedOutside = false;
+let backStep = false;
+let ownBack = false;
 
-const isElement = (x) => !!x && x.nodeType === 1;
+const isApp = () => typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches;
 
-// Displayed and not inside a hidden or inert part of the page.
+function catchBack() {
+    if (backStep || !isApp()) return;
+    history.pushState(null, "");
+    backStep = true;
+}
+
+function releaseBack() {
+    if (!backStep) return;
+    backStep = false;
+    ownBack = true;
+    history.back();
+}
+
+function onBack() {
+    if (ownBack) return void (ownBack = false);
+    if (!current) return;
+    backStep = false;
+    cancelDialog(true);
+    if (current) catchBack();
+}
+
 function isShown(el) {
     return (
         isElement(el) &&
@@ -59,28 +71,23 @@ function setPageInert(on) {
     document.documentElement.classList.toggle("modal-open", on);
 }
 
-// Opens dialog `id`.
-//   initial:  the element to focus (element, selector inside the dialog or function); default: the
-//             first focusable element of the dialog body
-//   returnTo: where the focus goes after closing when neither the opener nor its replacement is
-//             on the page any more (element or function)
-//   select:   select the text of the initial field
-export function openDialog(id, { initial = null, returnTo = null, select = false } = {}) {
+export function openDialog(id, { initial = null, returnTo = null, select = false, guard = false } = {}) {
     const el = byId(id);
     if (!el) return;
     let opener = document.activeElement;
     if (current) {
-        // one dialog replaces another: the focus still goes back to the original control
         opener = current.opener;
         returnTo = returnTo || current.returnTo;
         current.el.classList.add("hidden");
     }
     if (!isElement(opener) || opener === document.body || container().contains(opener)) opener = null;
     const keys = opener ? [opener.dataset.focusKey, opener.dataset.focusFallback].filter(Boolean) : [];
-    current = { el, opener, keys, returnTo };
+    current = { el, opener, keys, returnTo, guard, changed: false, escaped: false };
+    showDiscardNote("");
     container().classList.remove("hidden");
     el.classList.remove("hidden");
     setPageInert(true);
+    catchBack();
     const body = el.querySelector(".modal-body") || el;
     const target = resolve(initial, el) || focusables(body)[0] || focusables(el)[0];
     if (!target || !focusOn(target, select)) {
@@ -89,7 +96,6 @@ export function openDialog(id, { initial = null, returnTo = null, select = false
     }
 }
 
-// Closes the open dialog (cancel). Returns true if a dialog was open.
 export function closeDialog() {
     const box = container();
     const open = box ? Array.from(box.querySelectorAll(".modal")).filter((m) => !m.classList.contains("hidden")) : [];
@@ -98,15 +104,11 @@ export function closeDialog() {
     setPageInert(false);
     const was = current;
     current = null;
-    // after the caller's own redraw (e.g. the device list after saving), so the focus can land on
-    // the redrawn control
     if (was) queueMicrotask(() => restoreFocus(was));
+    releaseBack();
     return open.length > 0;
 }
 
-// Redraws a part of the page (the device list, the profile bar). If the focus was on a control in
-// it, the focus moves to the redrawn control with the same data-focus-key (or its fallback), so a
-// keyboard user does not land at the top of the page.
 export function redrawKeepingFocus(host, redraw) {
     const active = document.activeElement;
     const inside = !!host && isElement(active) && host.contains(active);
@@ -115,8 +117,27 @@ export function redrawKeepingFocus(host, redraw) {
     if (inside && !host.contains(document.activeElement)) for (const k of keys) if (focusOn(byKey(k))) return;
 }
 
+export function markChanged() {
+    if (!current) return;
+    current.changed = true;
+    current.escaped = false;
+    showDiscardNote("");
+}
+
+function showDiscardNote(text) {
+    const note = current.el.querySelector(".discard-note");
+    if (note) note.textContent = text;
+}
+
+function cancelDialog(byEscape) {
+    if (!current.guard || !current.changed || (byEscape && current.escaped)) return void closeDialog();
+    current.escaped = byEscape;
+    const button = current.el.querySelector(".btn-ghost").textContent.trim();
+    showDiscardNote(`Masz niezapisane zmiany. ${byEscape ? `${isApp() ? "Cofnij" : "Naciśnij Esc"} jeszcze raz, aby je odrzucić.` : `Zapisz je albo wybierz „${button}”.`}`);
+}
+
 function restoreFocus({ opener, keys, returnTo }) {
-    if (current) return; // another dialog is open by now
+    if (current) return;
     const active = document.activeElement;
     if (isElement(active) && active !== document.body && !container().contains(active) && isShown(active)) return;
     const candidates = [() => opener, ...keys.map((k) => () => byKey(k)), () => resolve(returnTo, document)];
@@ -141,7 +162,6 @@ function trapTab(e) {
     }
 }
 
-// Enter in a text field: the form's own button (data-submit), as a form would do it.
 function submitFromField(e) {
     const t = e.target;
     if (!isElement(t) || !t.matches(TEXT_FIELD) || !current.el.contains(t)) return;
@@ -157,23 +177,26 @@ function onKeydown(e) {
     if (e.key === "Escape") {
         if (e.defaultPrevented) return;
         e.preventDefault();
-        closeDialog();
+        if (!e.repeat) cancelDialog(true);
     } else if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) trapTab(e);
     else if (e.key === "Enter" && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) submitFromField(e);
 }
 
-// A click outside the dialog cancels it; the press and the release must both be outside, so
-// selecting text in a field and releasing the mouse next to the dialog does not close it.
-const outside = (t) => t === container() || (isElement(t) && t.classList.contains("modal-backdrop"));
+const outside = (t) => t === container();
 
 export function setupDialogs() {
     document.addEventListener("keydown", onKeydown);
+    window.addEventListener("popstate", onBack);
     const box = container();
     box.addEventListener("mousedown", (e) => {
-        pressedOutside = outside(e.target);
+        pressedOutside = outside(e.target) && e.detail < 2 && e.clientX < box.clientWidth;
     });
     box.addEventListener("mouseup", (e) => {
-        if (pressedOutside && outside(e.target) && current) closeDialog();
+        if (pressedOutside && outside(e.target) && current) cancelDialog(false);
         pressedOutside = false;
+    });
+    box.addEventListener("input", markChanged);
+    window.addEventListener("beforeunload", (e) => {
+        if (current && current.guard && current.changed) e.preventDefault();
     });
 }

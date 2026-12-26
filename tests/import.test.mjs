@@ -1,19 +1,15 @@
-// Import of an exported file (normalizeImport in js/rules.js). A calculator export of any version
-// loads: it is read exactly like stored data, broken parts are repaired or left out and listed.
-// Only a file that is not a calculator export, or has nothing usable left, is refused.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeImport, normalizeDevices, normalizeTariff, defaultTariff, RuleError } from "../js/rules.js";
 import { computeTotals } from "../js/calculator.js";
 import { DAYS } from "./helpers.mjs";
 
-// refused: RuleError whose message matches `re`; `why` (optional) must match one of its problems
 function refused(data, re, why = null) {
     let label;
     try {
         label = JSON.stringify(data).slice(0, 80);
     } catch {
-        label = "(too deep to print)"; // Node 22/24 cannot stringify 100 000 nested arrays
+        label = "(too deep to print)";
     }
     assert.throws(
         () => normalizeImport(data),
@@ -22,7 +18,6 @@ function refused(data, re, why = null) {
     );
 }
 const device = (o = {}) => ({ id: "a1", name: "Lodówka", power: 100, qty: 1, schedule: [{ from: "00:00", to: "00:00", days: [...DAYS] }], ...o });
-// what "Eksport JSON" writes
 const exported = (tariff, devices, period = null) => JSON.stringify({ tariff, devices, period }, null, 2);
 const NOTHING = /^W pliku nie ma poprawnej taryfy ani poprawnych urządzeń\.$/;
 
@@ -41,8 +36,6 @@ test("nothing usable left: refused, and the reasons are listed", () => {
     refused({ devices: [device({ power: "abc" })] }, NOTHING, /Żadne urządzenie z pliku nie nadawało się do wczytania/);
     refused({ tariff: "x", devices: 5 }, NOTHING, /Lista urządzeń ma nieprawidłowy zapis/);
     refused(JSON.parse('{"devices":[{"id":"x","name":"n","__proto__":{"power":5,"qty":1},"schedule":[]}]}'), NOTHING, /Moc musi być liczbą/);
-    // 100 000 nested arrays, built in JS: JSON.parse of such a text overflows the stack on Node 22/24 (the page catches
-    // that as "not a valid JSON file"); here the point is that normalizeImport never walks into the nesting
     let deep = [];
     for (let i = 0; i < 100000; i++) deep = [deep];
     refused({ devices: deep }, NOTHING, /Urządzenie 1: Nieprawidłowy zapis/);
@@ -85,7 +78,6 @@ test("round trip: an export imports back unchanged, for every tariff type", () =
 });
 
 test("an export written by version 1.0.0 loads unchanged", () => {
-    // exactly what 1.0.0 wrote: first-run tariff (all three blocks), devices from the form, no period
     const text = `{
   "tariff": {
     "type": "fixed",
@@ -121,7 +113,7 @@ test("an export written by version 1.0.0 loads unchanged", () => {
   ]
 }`;
     const r = normalizeImport(JSON.parse(text));
-    assert.deepEqual(r.tariff, defaultTariff());
+    assert.deepEqual(r.tariff, JSON.parse(text).tariff);
     assert.equal(r.devices[0].name, "Telewizor");
     assert.deepEqual(r.devices[0].schedule[1], { from: "08:00", to: "09:00", days: ["sob", "nd"] });
     assert.deepEqual([r.devices[1].power, r.devices[1].qty, r.devices[1].schedule], [12, 1, []], "numbers kept as strings by old imports");
@@ -151,14 +143,13 @@ test("values the old forms accepted: the file loads, broken parts are left out a
         "Urządzenie 2 „Za duża moc”: Moc musi być liczbą od 0 do 1\xa0000\xa0000 W (jest 2000000). Pominięto je.",
         "Urządzenie 3 „Za dużo sztuk”: Ilość musi być liczbą całkowitą od 1 do 10\xa0000 (jest 20000). Pominięto je.",
         "Urządzenie 4 „Pusta godzina”, przedział godzin 1: Uzupełnij godziny od–do. Usunięto go.",
-        "Urządzenie 5 „Ułamek”: Ilość musi być liczbą całkowitą od 1 do 10\xa0000 (jest 1.5). Pominięto je.",
+        "Urządzenie 5 „Ułamek”: Ilość musi być liczbą całkowitą od 1 do 10\xa0000 (jest 1,5). Pominięto je.",
         "Okres z pliku był nieprawidłowy (nieprawidłowa data) — pominięto go (bieżący zostaje).",
     ]);
-    // a negative zone price (the 1.0.x zone form accepted it) leaves the tariff out the same way
     const neg = normalizeImport({ tariff: { type: "variable", zones: [{ from: "00:00", to: "00:00", price: -1 }] }, devices: [device()] });
     assert.equal(neg.tariff, undefined);
     assert.equal(neg.devices.length, 1);
-    assert.deepEqual(neg.problems, ["Taryfa Zmienna, strefa 1: Cena musi być liczbą od 0 do 1000 zł/kWh (jest -1). Pominięto taryfę z pliku (bieżąca zostaje)."]);
+    assert.deepEqual(neg.problems, ["Taryfa ze strefami, strefa 1: Cena musi być liczbą od 0 do 1000 zł/kWh (jest -1). Pominięto taryfę z pliku (bieżąca zostaje)."]);
 });
 
 test("a file is read exactly like stored data", () => {
@@ -239,7 +230,7 @@ test("limits: the first 500 devices, 6 windows, a tariff with more than 8 zones 
     assert.equal(normalizeImport({ tariff: { type: "variable", zones: eight } }).tariff.zones.length, 8);
     const nine = normalizeImport({ tariff: { type: "variable", zones: [...eight, eight[0]] }, devices: [] });
     assert.equal(nine.tariff, undefined);
-    assert.match(nine.problems[0], /Taryfa Zmienna: Maksymalnie 8 stref/);
+    assert.match(nine.problems[0], /Taryfa ze strefami: Maksymalnie 8 stref/);
 });
 
 test("repairs that change no result are made and listed", () => {

@@ -1,6 +1,3 @@
-# Tests of the calculator (tests/, Node's built-in test runner, no dependencies) under Node 22 and
-# 24, once in UTC and once in Europe/Warsaw (daylight saving time). Failing tests are listed as
-# annotations on the run page and in the job summary, so they can be read without the job log.
 name: CI
 
 on:

@@ -1,7 +1,5 @@
-// The calculator's data in localStorage. Every read is checked with js/rules.js, so data written
-// by an older version (or edited by hand) can never break the page or give NaN: what does not
-// pass is left out or replaced by the default, and the reason is reported.
 import { readRaw, writeAll, tryWrite } from "./storage.js";
+import { formatMoney } from "./format.js";
 import {
     normalizeTariff,
     normalizeDevices,
@@ -13,6 +11,7 @@ import {
     LIMITS,
     MSG,
     SLOT_COUNT,
+    TARIFF_DEFAULTS,
 } from "./rules.js";
 
 export const KEYS = Object.freeze({
@@ -21,10 +20,11 @@ export const KEYS = Object.freeze({
     period: "kwh_period",
     slots: "kwh_slots",
     active: "kwh_active_slot",
-    backup: "kwh_backup", // copy of stored values that had to be repaired on load
+    backup: "kwh_backup",
+    view: "kwh_view",
 });
 
-const DEFAULT_NOTE = "Przywrócono taryfę domyślną (stała 1,18 zł/kWh).";
+const DEFAULT_NOTE = `Przywrócono taryfę domyślną (stała ${formatMoney(TARIFF_DEFAULTS.price)}/kWh).`;
 
 function parse(raw) {
     if (raw === null) return { missing: true };
@@ -35,7 +35,6 @@ function parse(raw) {
     }
 }
 
-// raw string -> { value, problems (parts left out), notes (automatic repairs) }
 const readers = {
     tariff(raw) {
         const p = parse(raw);
@@ -81,8 +80,6 @@ const cache = {};
 let problemHandler = null;
 const reported = new Set();
 
-// fn(messages): problems found in data read after the start (e.g. written by a tab that runs an
-// older version of the page). Each message is reported once.
 export function onDataProblem(fn) {
     problemHandler = fn;
 }
@@ -101,11 +98,6 @@ function read(name) {
 
 const copy = (v) => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
-// ---------------------------------------------------------------------------------------------
-// Two tabs share one localStorage. Every render remembers what the stored data looked like; a
-// change is written only if the data is still the same, so a tab showing stale data never
-// writes it into a profile another tab has switched to (it refreshes instead).
-// ---------------------------------------------------------------------------------------------
 const WATCHED = [KEYS.tariff, KEYS.devices, KEYS.period, KEYS.active, KEYS.slots];
 let seen = null;
 let staleHandler = () => {};
@@ -120,32 +112,25 @@ export function isStale() {
 export function onStale(fn) {
     staleHandler = fn;
 }
-// true if this tab may write; otherwise the view is refreshed and false is returned.
 export function ensureFresh() {
     if (!isStale()) return true;
     staleHandler();
     return false;
 }
 
-// Writes one user change (several keys at once). Returns true if it was saved in the browser,
-// false if the session had to continue in memory (the change is applied either way).
 export function commit(entries) {
     const saved = writeAll(entries);
     markSeen();
     return saved;
 }
 
-// ---------------------------------------------------------------------------------------------
 export const TariffState = {
-    getKey: () => KEYS.tariff,
-    // null if no tariff was saved yet (first run)
     get() {
         return copy(read("tariff").value);
     },
     isConfigured() {
         return readRaw(KEYS.tariff) !== null;
     },
-    // throws RuleError with a message for the user if the tariff is not valid
     save(tariff) {
         const r = normalizeTariff(tariff, { policy: "strict" });
         return commit([[KEYS.tariff, JSON.stringify(r.tariff)]]);
@@ -153,11 +138,9 @@ export const TariffState = {
 };
 
 export const DeviceState = {
-    getKey: () => KEYS.devices,
     getAll() {
         return copy(read("devices").value);
     },
-    // adds or replaces (same id) one device; throws RuleError if it breaks a rule
     save(device) {
         const [clean] = normalizeDevices([device], { policy: "strict", newId: () => String(Date.now()) }).devices;
         const list = this.getAll(),
@@ -172,9 +155,7 @@ export const DeviceState = {
     },
 };
 
-// Selected billing period: null (standard 30 days), { year, month } or { type: "range", from, to }.
 export const PeriodState = {
-    getKey: () => KEYS.period,
     get() {
         return copy(read("period").value);
     },
@@ -185,20 +166,42 @@ export const PeriodState = {
     },
 };
 
-// Quick-save profiles: an array of SLOT_COUNT entries (null or a snapshot).
 export const SlotState = {
     getAll() {
         return copy(read("slots").value);
     },
-    // index of the active profile, or null (no profile, or it points at an empty slot)
     getActive() {
         const idx = read("active").value;
         return idx !== null && read("slots").value[idx] ? idx : null;
     },
 };
 
-// Start of the page: reads every key, writes back the repaired values (once) and keeps a copy of
-// the originals under KEYS.backup. Returns the messages to show (empty when all data was fine).
+const ORDERS = ["added", "cost", "name"];
+export const ViewState = {
+    get() {
+        const { value } = parse(readRaw(KEYS.view));
+        return { order: value && ORDERS.includes(value.order) ? value.order : "added" };
+    },
+    set(view) {
+        tryWrite(KEYS.view, JSON.stringify(view));
+    },
+};
+
+const sameData = (slot, tariff, devices, period) =>
+    JSON.stringify([slot.tariff, slot.devices, slot.period ?? null]) === JSON.stringify([tariff, devices, period]);
+
+function saveBackup(data) {
+    let kept = [];
+    try {
+        const old = JSON.parse(readRaw(KEYS.backup));
+        kept = Array.isArray(old) ? old : old && old.data ? [old] : [];
+    } catch {
+        kept = [];
+    }
+    const fresh = { savedAt: new Date().toISOString(), data };
+    return tryWrite(KEYS.backup, JSON.stringify([fresh, ...kept].slice(0, 3))) || tryWrite(KEYS.backup, JSON.stringify([fresh]));
+}
+
 export function repairStoredData() {
     const names = ["tariff", "devices", "period", "slots", "active"],
         raws = {},
@@ -207,11 +210,19 @@ export function repairStoredData() {
         raws[name] = readRaw(KEYS[name]);
         results[name] = readers[name](raws[name]);
         cache[name] = { raw: raws[name], result: results[name] };
-        results[name].problems.forEach((m) => reported.add(m)); // shown below, not again by read()
+        results[name].problems.forEach((m) => reported.add(m));
     }
     const messages = [],
         entries = [],
-        backup = {};
+        backup = {},
+        idx = results.active.value,
+        slot = idx === null ? null : results.slots.value[idx],
+        damaged = raws.tariff === null || raws.devices === null || ["tariff", "devices", "period"].some((name) => results[name].problems.length);
+    if (slot && damaged && !sameData(slot, results.tariff.value, results.devices.value, results.period.value)) {
+        results.active = { value: null, problems: [], notes: [] };
+        cache.active.result = results.active;
+        messages.push(`Profil „${slot.name}” odłączono od bieżącego wyliczenia, bo zapisane dane były uszkodzone. Kliknij go, aby wczytać wersję z profilu.`);
+    }
     for (const name of names) {
         const raw = raws[name],
             result = results[name];
@@ -225,7 +236,7 @@ export function repairStoredData() {
         }
         messages.push(...result.problems, ...result.notes);
     }
-    if (Object.keys(backup).length) tryWrite(KEYS.backup, JSON.stringify({ savedAt: new Date().toISOString(), data: backup }));
+    const backedUp = Object.keys(backup).length ? saveBackup(backup) : null;
     if (entries.length) commit(entries);
-    return messages;
+    return { messages, backedUp };
 }

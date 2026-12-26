@@ -2,11 +2,7 @@ import { TariffState, DeviceState, PeriodState, SlotState, KEYS, commit, ensureF
 import { checkName, defaultTariff, LIMITS, SLOT_COUNT } from "./rules.js";
 import { escapeHtml } from "./format.js";
 import { openDialog, closeDialog, redrawKeepingFocus } from "./dialog.js";
-import { putMessage } from "./ui.js";
-
-// Quick save slots: 3 profiles (tariff + devices + selected period) stored in localStorage. The
-// active slot follows every change automatically. Switching away from work that is in no profile
-// asks first, so nothing is replaced without a warning.
+import { putMessage, markInvalid } from "./dom.js";
 
 const content = () => ({ tariff: TariffState.get(), devices: DeviceState.getAll(), period: PeriodState.get() });
 const sameContent = (slot, c) =>
@@ -16,14 +12,8 @@ function snapshot(name, c = content()) {
     return { name, savedAt: new Date().toISOString(), tariff: c.tariff, devices: c.devices, period: c.period };
 }
 
-export function getActiveSlot() {
-    return SlotState.getActive();
-}
-
-// Saves the current working state into the active slot, only if it changed: "Zapisano" in the
-// slot's tooltip is then the time of the last real change, not of the last page load.
 export function syncActiveSlot() {
-    const idx = getActiveSlot();
+    const idx = SlotState.getActive();
     if (null === idx) return false;
     const slots = SlotState.getAll(),
         c = content();
@@ -34,24 +24,30 @@ export function syncActiveSlot() {
     return true;
 }
 
-// Is the current work worth asking about? Not when it is the starting state or already in a slot.
 function unsavedWork(slots) {
     const c = content();
     const isDefault = !c.devices.length && JSON.stringify(c.tariff) === JSON.stringify(defaultTariff());
     return !isDefault && !slots.some((s) => s && sameContent(s, c));
 }
 
+export function hasUnsavedWork() {
+    return SlotState.getActive() === null && unsavedWork(SlotState.getAll());
+}
+
 function loadSlot(idx, { force = false } = {}) {
     if (!ensureFresh()) return;
-    const slots = SlotState.getAll(),
-        slot = slots[idx];
+    const slot = SlotState.getAll()[idx];
     if (!slot) return;
-    if (!force && null === getActiveSlot() && unsavedWork(slots)) return void askBeforeSwitch(idx, slots);
+    if (!force && hasUnsavedWork())
+        return void askBeforeReplace({
+            text: `Przełączenie na profil „${slot.name}” zastąpi je.`,
+            save: "przełącz",
+            discard: "Przełącz bez zapisu",
+            run: () => loadSlot(idx, { force: true }),
+        });
     syncActiveSlot();
     const entries = [[KEYS.devices, JSON.stringify(slot.devices || [])]];
     slot.tariff && entries.unshift([KEYS.tariff, JSON.stringify(slot.tariff)]);
-    // Restore the profile's own period; snapshots from older versions
-    // (without a period field) keep the currently selected one.
     "period" in slot && entries.push([KEYS.period, slot.period ? JSON.stringify(slot.period) : null]);
     entries.push([KEYS.active, String(idx)]);
     commit(entries);
@@ -61,7 +57,7 @@ function loadSlot(idx, { force = false } = {}) {
 }
 
 function saveToSlot(idx) {
-    if (!ensureFresh()) return;
+    if (!ensureFresh()) return false;
     const slots = SlotState.getAll(),
         name = slots[idx] ? slots[idx].name : `Profil ${idx + 1}`;
     slots[idx] = snapshot(name);
@@ -71,26 +67,29 @@ function saveToSlot(idx) {
     ]);
     renderSlotBar();
     flash(idx);
+    return true;
 }
 
-// Slot dialogs (no native confirm/prompt). A confirmation opens with the focus on "Anuluj".
 let pendingSlotIdx = null;
+let pendingReplace = null;
 
 function closeSlotModal() {
     closeDialog();
     pendingSlotIdx = null;
+    pendingReplace = null;
 }
 
-function askBeforeSwitch(idx, slots) {
-    pendingSlotIdx = idx;
-    const free = slots.findIndex((s) => !s);
-    document.getElementById("slot-switch-target").textContent = slots[idx].name;
-    const save = document.getElementById("save-slot-switch-btn");
-    save.dataset.slot = free >= 0 ? String(free) : "";
-    save.textContent = free >= 0 ? `Zapisz w slocie ${free + 1} i przełącz` : "Zapisz i przełącz";
-    save.classList.toggle("hidden", free < 0);
+export function askBeforeReplace({ text, save, discard, run, returnTo = null }) {
+    pendingReplace = run;
+    const free = SlotState.getAll().findIndex((s) => !s),
+        button = document.getElementById("save-slot-switch-btn");
+    document.getElementById("slot-switch-text").textContent = text;
+    document.getElementById("discard-slot-switch-btn").textContent = discard;
+    button.dataset.slot = free >= 0 ? String(free) : "";
+    button.textContent = `Zapisz w slocie ${free + 1} i ${save}`;
+    button.classList.toggle("hidden", free < 0);
     document.getElementById("slot-switch-full").classList.toggle("hidden", free >= 0);
-    openDialog("slot-switch-modal", { initial: "#cancel-slot-switch-btn" });
+    openDialog("slot-switch-modal", { initial: "#cancel-slot-switch-btn", returnTo });
 }
 
 function clearSlot(idx) {
@@ -103,9 +102,7 @@ function clearSlot(idx) {
 
 function setNameError(text) {
     const input = document.getElementById("slot-name-input");
-    input.classList.toggle("input-error", !!text);
-    if (text) input.setAttribute("aria-invalid", "true");
-    else input.removeAttribute("aria-invalid");
+    markInvalid(input, !!text);
     putMessage(document.getElementById("slot-name-input-error"), text);
 }
 
@@ -128,7 +125,7 @@ function setupSlotModals() {
             entries = [];
         slots[idx] = null;
         entries.push([KEYS.slots, JSON.stringify(slots)]);
-        getActiveSlot() === idx && entries.push([KEYS.active, null]);
+        SlotState.getActive() === idx && entries.push([KEYS.active, null]);
         commit(entries);
         closeSlotModal();
         renderSlotBar();
@@ -140,7 +137,6 @@ function setupSlotModals() {
     document.getElementById("confirm-slot-rename-btn").addEventListener("click", () => {
         if (null === pendingSlotIdx) return;
         const input = document.getElementById("slot-name-input"),
-            // whole characters only: an emoji at the limit is kept or dropped, never split
             name = checkName(input.value, LIMITS.slotNameMax);
         if (name.error) {
             setNameError("Podaj nazwę profilu.");
@@ -156,20 +152,17 @@ function setupSlotModals() {
         closeSlotModal();
         renderSlotBar();
     });
-    // unsaved work before switching profiles
     document.getElementById("cancel-slot-switch-btn").addEventListener("click", closeSlotModal);
     document.getElementById("discard-slot-switch-btn").addEventListener("click", () => {
-        const idx = pendingSlotIdx;
+        const run = pendingReplace;
         closeSlotModal();
-        null !== idx && loadSlot(idx, { force: true });
+        if (run) run();
     });
     document.getElementById("save-slot-switch-btn").addEventListener("click", (e) => {
-        const idx = pendingSlotIdx,
+        const run = pendingReplace,
             free = e.currentTarget.dataset.slot;
         closeSlotModal();
-        if (null === idx || "" === free) return;
-        saveToSlot(Number(free));
-        loadSlot(idx, { force: true });
+        if (run && free !== "" && saveToSlot(Number(free))) run();
     });
 }
 
@@ -200,8 +193,6 @@ function smallButton(cls, glyph, label, key, fallback) {
     return b;
 }
 
-// One group per slot: the slot button (save / switch; double click: rename) and, for a saved
-// profile, separate "Zmień nazwę" and "Usuń" buttons — reachable by keyboard and by touch.
 export function renderSlotBar() {
     const bar = document.getElementById("quick-slots");
     if (bar) redrawKeepingFocus(bar, () => drawSlots(bar));
@@ -209,7 +200,7 @@ export function renderSlotBar() {
 
 function drawSlots(bar) {
     const slots = SlotState.getAll(),
-        active = getActiveSlot();
+        active = SlotState.getActive();
     bar.replaceChildren();
     slots.slice(0, SLOT_COUNT).forEach((slot, idx) => {
         const isActive = active === idx;
@@ -225,7 +216,6 @@ function drawSlots(bar) {
             : isActive
               ? `Aktywny profil „${slot.name}” — zmiany zapisują się w nim same (kliknięcie: zapisz teraz, dwuklik: zmień nazwę)${savedAtText(slot)}`
               : `Przełącz na profil „${slot.name}” (dwuklik: zmień nazwę)${savedAtText(slot)}`;
-        // read as "Slot 1: Dom" / "Slot 3: pusty"
         chip.innerHTML = `<span class="sr-only">Slot </span><span class="slot-num">${idx + 1}</span><span class="sr-only">: </span><span class="slot-name">${
             slot ? escapeHtml(slot.name) : '<span aria-hidden="true">— </span>pusty<span aria-hidden="true"> —</span>'
         }</span>`;
@@ -252,7 +242,6 @@ function drawSlots(bar) {
     });
 }
 
-// Wires the slot dialogs; the bar itself is drawn with the dashboard (renderSlotBar).
 export function initQuickSlots() {
     setupSlotModals();
 }

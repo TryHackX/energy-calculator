@@ -1,17 +1,8 @@
-// Test helpers: an independent reference calculation (shares no code with js/) and a stand-in
-// for window.localStorage with failure modes.
-
 export const DAYS = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"];
 
 export const approx = (a, b, rel = 1e-9) =>
     typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= rel * Math.max(1, Math.abs(b));
 
-// ------------------------------------------------------------------------------------------
-// Reference model: a 1440-minute grid per weekday. A window "from–to" covers [from, to) of its
-// start day; "00:00" as the end is 24:00; from > to wraps to the start of the SAME day (the
-// documented start-day model); 00:00–00:00 is the whole day; other equal pairs are empty.
-// A device's windows are united (a minute counts once). Calendar days come from Date.UTC.
-// ------------------------------------------------------------------------------------------
 const minutes = (s) => {
     const m = /^(\d\d):(\d\d)$/.exec(s);
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
@@ -43,18 +34,18 @@ function priceGrid(tariff, day) {
     return g;
 }
 
-// kWh and cost of one device on each weekday (index 0 = poniedziałek)
 export function refWeek(device, tariff) {
     const kw = (Number(device.power) * Number(device.qty)) / 1000;
     const kwh = [],
         cost = [];
     DAYS.forEach((day) => {
         const on = new Uint8Array(1440);
-        for (const s of device.schedule)
-            if (s.days.includes(day)) {
-                const c = covered(s.from, s.to);
-                for (let m = 0; m < 1440; m++) on[m] |= c[m];
-            }
+        const previous = DAYS[(DAYS.indexOf(day) + 6) % 7];
+        for (const s of device.schedule) {
+            const c = covered(s.from, s.to),
+                night = minutes(s.from) > minutes(s.to) && minutes(s.to) > 0;
+            for (let m = 0; m < 1440; m++) if (c[m] && s.days.includes(night && m < minutes(s.to) ? previous : day)) on[m] = 1;
+        }
         const g = priceGrid(tariff, day);
         let mins = 0,
             money = 0;
@@ -96,7 +87,6 @@ function sumDates(weeks, t0, t1) {
     return { kwh, cost, days };
 }
 
-// Same shape as computeTotals(): dayKw … yearCost for a period (null = standard 30 days).
 export function refTotals(devices, tariff, period, thisYear = new Date().getFullYear()) {
     const weeks = devices.map((d) => refWeek(d, tariff));
     let r;
@@ -116,9 +106,6 @@ export function refTotals(devices, tariff, period, thisYear = new Date().getFull
     return { ...r, yearKw: y.kwh, yearCost: y.cost, year };
 }
 
-// ------------------------------------------------------------------------------------------
-// localStorage stand-in: quota in UTF-16 units of keys + values, optional throwing operations.
-// ------------------------------------------------------------------------------------------
 export const quotaError = () => Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError" });
 export const securityError = () => Object.assign(new Error("Access is denied for this document."), { name: "SecurityError" });
 
@@ -160,7 +147,6 @@ export class MemoryStorage {
     }
 }
 
-// Builders
 export const dev = (power, qty, schedule, extra = {}) => ({ id: "d1", name: "Urządzenie", power, qty, schedule, ...extra });
 export const sch = (from, to, days = DAYS) => ({ from, to, days });
 export const fixed = (price) => ({ type: "fixed", price });

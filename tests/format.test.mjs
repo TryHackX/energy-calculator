@@ -1,5 +1,3 @@
-// Number, date and period formatting (js/format.js): Polish decimal comma, grouping, half-up
-// rounding without binary surprises, no exponent notation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -16,7 +14,7 @@ import {
     escapeHtml,
 } from "../js/format.js";
 
-const NB = "\xa0"; // no-break space (unit separator and pl-PL digit grouping)
+const NB = "\xa0";
 
 test("half-up rounding to cents, also for values with binary noise", () => {
     assert.equal(roundHalfUp(0.1 * 1.15), 0.12, "0.11499999999999999 -> 0.12");

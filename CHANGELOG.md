@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.2.0 — 2026-12-26
+
+### Nowe
+- **Urządzenia, które nie pracują cały czas pełną mocą.** Lodówka, bojler czy grzejnik mają pole „Czas pracy (%)”, a pralka
+  i zmywarka mogą liczyć się z etykiety: kWh na rok albo na cykl.
+- **Lista typowych urządzeń** do wyboru, z przybliżonymi wartościami.
+- **Cena policzona z rachunku, gotowe godziny G12 i G12w, opłaty stałe na miesiąc** i święta liczone jak niedziela.
+- **Porównanie taryf** dla tych samych urządzeń.
+- Udział urządzenia w rachunku, kolejność według kosztu albo nazwy, przyciski „Kopiuj” i „Pomiń”.
+- **Jedna kopia ze wszystkimi profilami** i link, który otwiera kalkulator z tym samym wyliczeniem.
+- **Aplikacja na telefonie:** po dodaniu do ekranu głównego kalkulator działa bez internetu.
+- Szerokie ekrany pokazują urządzenia w dwóch kolumnach.
+
+### Zmienione
+- **Godziny po północy liczą się do następnego dnia**, tak jak na liczniku. Przedział piątek 22:00–06:00 to dwie godziny piątku
+  i sześć soboty. Wyniki z przedziałami przez północ mogą się przez to trochę zmienić, gdy dni mają różne ceny.
+- Rodzaje taryf nazywają się „Stała”, „Strefy codziennie te same” i „Strefy osobne na każdy dzień”.
+- Okno z wpisanymi danymi nie znika od kliknięcia obok ani od pierwszego Esc.
+- Import pyta, zanim zastąpi wyliczenie, którego nie ma w żadnym profilu.
+- Komunikaty trzymają się góry ekranu, a numer wersji stoi obok nazwy strony.
+
+### Naprawione
+- **Cena „1,18” w przeglądarce z angielskim językiem zapisywała się jako 118 zł.** Kółko myszy potrafiło też po cichu zmienić
+  wpisaną cenę.
+- Strefy z zakładki „Wszystkie dni” ginęły, gdy ktoś kliknął „Zapisz” zamiast „Zastosuj zmiany”.
+- „Zapisz i przełącz” przełączało profil także wtedy, gdy zapis się nie udał.
+- Naprawa uszkodzonych danych nadpisywała dobry profil i kasowała wcześniejszą kopię.
+- iPhone przybliżał stronę po dotknięciu pola, a okno dało się przesunąć poza ekran.
+- Po aktualizacji przeglądarka mogła połączyć stare i nowe pliki strony.
+- Na wydruku brakowało linii pod nagłówkiem.
+
 ## 1.1.0 — 2026-10-21
 
 ### Dane w przeglądarce

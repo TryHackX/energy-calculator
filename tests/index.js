@@ -1,7 +1,3 @@
-// Entry point for `node --test tests/`. Since Node 21 the test runner treats its arguments as
-// paths (globs), and a directory resolves to its index.js — this file. It loads every
-// *.test.mjs file of the folder, so the whole suite runs with that one command.
-// (`node --test` without arguments finds the same files by their names.)
 "use strict";
 const { readdirSync } = require("node:fs");
 const { join } = require("node:path");

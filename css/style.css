@@ -12,19 +12,15 @@
     --bg-card: #161b22;
     --bg-input: #0d1117;
     --border-color: #30363d;
-    /* white text on --primary: 4.63:1, on --primary-hover: 6.5:1 */
     --primary: #238636;
     --primary-hover: #196c2e;
-    /* money on dark tiles: 7.45:1 */
     --money: #3fb950;
-    /* edges of text fields: at least 3:1 against the field and the dialog */
     --border-input: #6e7681;
     --accent: #58a6ff;
     --text-main: #c9d1d9;
     --text-muted: #8b949e;
     --danger: #da3633;
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.4);
     --radius-sm: 6px;
     --radius-md: 12px;
     color-scheme: dark;
@@ -39,18 +35,14 @@
     padding: 0;
 }
 html {
-    /* the scrollbar keeps its place, so nothing moves sideways when a dialog stops the page scroll */
     scrollbar-gutter: stable;
 }
-/* A dialog is open: the page behind it does not scroll (js/dialog.js) */
 html.modal-open {
     overflow: hidden;
 }
 body {
     background-color: var(--bg-dark);
     color: var(--text-main);
-    /* No web font is downloaded: Inter is used when it is installed locally,
-       otherwise the system UI font. */
     font-family:
         Inter,
         system-ui,
@@ -63,9 +55,14 @@ body {
         sans-serif;
     line-height: 1.5;
     min-height: 100vh;
+        background:
+            radial-gradient(ellipse 60% 40% at 15% -5%, rgba(35, 134, 54, 0.14), transparent 60%),
+            radial-gradient(ellipse 50% 35% at 90% 0%, rgba(88, 166, 255, 0.1), transparent 60%),
+            var(--bg-dark);
 }
 button,
-input {
+input,
+select {
     font-family: inherit;
 }
 fieldset {
@@ -80,7 +77,6 @@ legend {
 .hidden {
     display: none !important;
 }
-/* Text for screen readers only */
 .sr-only {
     position: absolute;
     width: 1px;
@@ -93,11 +89,9 @@ legend {
     white-space: nowrap;
     border: 0;
 }
-/* On paper only (the date, profile and tariff of a printout) */
 .print-only {
     display: none;
 }
-/* Keeps a value and its unit (e.g. "477.83 zł", "367.56 kWh") on one line */
 .nowrap {
     white-space: nowrap;
 }
@@ -183,8 +177,6 @@ legend {
     font-size: 0.7rem;
     color: var(--text-muted);
 }
-/* minmax(0, …): a long unbroken word (e.g. a model code as a device name) can never make a
-   column, and with it the page, wider than the screen */
 .dashboard-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -240,7 +232,7 @@ legend {
 }
 .value-group .cost {
     display: block;
-    font-size: 1.1rem;
+    font-size: 1.25rem;
     font-weight: 600;
     color: var(--money);
 }
@@ -253,9 +245,6 @@ legend {
     display: block;
     font-size: 0.8rem;
 }
-/* A device row: name and schedule (they wrap, also inside a long unbroken word), its figures
-   (as wide as the numbers need, so a price never slides under "Edytuj"), its buttons. When the
-   list is narrow (phone, tablet, the 768-1024 px desktop) the three parts are stacked. */
 .device-list {
     container-type: inline-size;
 }
@@ -267,7 +256,7 @@ legend {
 }
 .device-item {
     border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm);
+    border-radius: 10px;
     padding: 16px;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -317,47 +306,6 @@ legend {
     padding: 2px 0;
     border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
 }
-@container (max-width: 560px) {
-    .device-item {
-        flex-direction: column;
-        align-items: stretch;
-    }
-    .dev-info,
-    .dev-financials {
-        flex: 0 0 auto;
-        width: 100%;
-    }
-    /* label, kWh and price on one line while they fit; a number is never split, the price
-       moves to the next line instead */
-    .fin-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        column-gap: 8px;
-    }
-    .fin-label {
-        flex: 0 0 auto;
-        min-width: 56px;
-    }
-    .fin-row .fin-val {
-        flex: 1 0 auto;
-    }
-    .fin-row .fin-price {
-        flex: 0 0 auto;
-        margin-left: auto;
-    }
-    .dev-actions {
-        justify-content: center;
-        gap: 10px;
-        margin-left: 0;
-    }
-    .dev-actions .btn {
-        flex: 1;
-        max-width: 170px;
-        text-align: center;
-        padding: 8px;
-    }
-}
 .fin-row:last-child {
     border-bottom: none;
 }
@@ -367,8 +315,6 @@ legend {
     margin-top: 2px;
     padding-top: 4px;
 }
-/* Single-unit devices: the total row sits right under the header, so drop its
-   own divider to avoid stacking two lines. */
 .fin-header + .fin-row.total {
     border-top: none;
     margin-top: 0;
@@ -396,10 +342,6 @@ legend {
 .tariff-opt {
     color: var(--text-muted);
 }
-/* Dialogs. The dialog hangs from a fixed point near the top, so nothing in it moves when a
-   message appears or the content changes (it only grows downwards). A tall dialog scrolls in its
-   body; on a low screen (phone held sideways, 200 % zoom) the whole dialog scrolls instead, so
-   its buttons can always be reached. */
 .modal-container {
     --modal-top: min(8vh, 72px);
     position: fixed;
@@ -417,6 +359,7 @@ legend {
     inset: 0;
     background: rgba(0, 0, 0, 0.7);
     backdrop-filter: blur(4px);
+    pointer-events: none;
 }
 .modal {
     background: var(--bg-card);
@@ -491,6 +434,7 @@ legend {
     border-radius: var(--radius-sm);
 }
 .modal-body {
+    position: relative;
     padding: 24px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -517,8 +461,18 @@ legend {
     padding: 16px 24px;
     border-top: 1px solid var(--border-color);
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 12px;
+}
+.discard-note {
+    flex: 1 0 100%;
+    text-align: center;
+    font-size: 0.85rem;
+    color: #ff7b72;
+}
+.discard-note:empty {
+    position: absolute;
 }
 .form-group label,
 .group-label,
@@ -530,7 +484,7 @@ legend {
 .zone-fieldset > legend {
     color: var(--text-muted);
 }
-.form-group input {
+.form-group :is(input, select) {
     width: 100%;
     padding: 10px;
     background: var(--bg-input);
@@ -540,7 +494,7 @@ legend {
     font-size: 1rem;
     color-scheme: dark;
 }
-.form-group input:focus {
+.form-group :is(input, select):focus {
     border-color: var(--accent);
     outline: 0;
 }
@@ -581,8 +535,6 @@ legend {
     color: #fff;
     font-weight: 600;
 }
-/* A zone or a time window: the fields on one line (wrapping on a narrow screen), the weekdays
-   below, then the row's own message. */
 .schedule-row,
 .zone-row {
     display: flex;
@@ -638,12 +590,6 @@ legend {
 .day-label {
     border: 1px solid var(--border-color);
 }
-input[type="number"]::-webkit-inner-spin-button,
-input[type="number"]::-webkit-outer-spin-button {
-    filter: invert(1);
-    -webkit-appearance: none;
-    margin: 0;
-}
 .btn-icon {
     padding: 8px;
     background: 0 0;
@@ -651,8 +597,6 @@ input[type="number"]::-webkit-outer-spin-button {
 .btn-icon:hover {
     color: var(--danger);
 }
-/* Weekdays of a time window: real checkboxes (keyboard: Tab + Space; read by screen readers),
-   drawn as chips. The transparent checkbox covers its chip. */
 .day-selector {
     display: flex;
     flex-wrap: wrap;
@@ -700,224 +644,11 @@ input[type="number"]::-webkit-outer-spin-button {
 .day-chip:hover .day-label {
     border-color: var(--accent);
 }
-input[type="number"] {
-    -moz-appearance: textfield;
-    appearance: textfield;
-}
 .nav-menu {
     display: inline-flex;
     align-items: stretch;
     flex-direction: row;
     gap: 7px;
-}
-/* Printout / PDF: black on white, the desktop layout of the device rows (the phone rules above
-   are for screens only), a header with the print date, profile, period and tariff (#print-info),
-   pages broken between devices, never inside one. */
-@media print {
-    /* paper is white: no dark page edges from the dark colour scheme of the screen */
-    :root {
-        color-scheme: light;
-    }
-    html {
-        background: #fff;
-    }
-    body {
-        color: #000;
-    }
-    .card {
-        margin-bottom: 20px;
-    }
-    .card h2 {
-        border-bottom: 2px solid #000;
-    }
-    .stat-item,
-    .value-group {
-        text-align: center;
-    }
-    @page {
-        margin: 1.5cm;
-    }
-    body {
-        background: #fff;
-        font-size: 11pt;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
-    .btn,
-    .dev-actions,
-    .modal-container,
-    .non-printable {
-        display: none !important;
-    }
-    .print-only {
-        display: block;
-    }
-    .print-info {
-        margin-bottom: 18px;
-        padding-bottom: 8px;
-        border-bottom: 2px solid #000;
-    }
-    .print-title {
-        font-size: 16pt;
-        font-weight: 700;
-        margin-bottom: 6px;
-    }
-    .print-meta {
-        display: grid;
-        grid-template-columns: max-content minmax(0, 1fr);
-        gap: 2px 10px;
-        font-size: 10pt;
-    }
-    .print-meta > div {
-        display: contents;
-    }
-    .print-meta dt {
-        font-weight: 600;
-    }
-    .print-meta dd {
-        overflow-wrap: anywhere;
-    }
-    .print-line {
-        display: block;
-    }
-    .card,
-    .stat-item {
-        border: none;
-        background: 0 0;
-    }
-    .dashboard-grid {
-        display: block;
-    }
-    /* a card may continue on the next page (no empty first page); a device never does */
-    .card {
-        box-shadow: none;
-        padding: 0;
-        break-inside: auto;
-    }
-    .summary-card,
-    .device-item {
-        break-inside: avoid;
-    }
-    .card h2,
-    .card-header {
-        break-after: avoid;
-    }
-    .card h2,
-    .card-header {
-        margin-bottom: 10px;
-    }
-    .card h2 {
-        color: #000;
-        font-size: 14pt;
-        padding-bottom: 5px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-    .summary-stats {
-        display: table;
-        width: 100%;
-        border-collapse: collapse;
-        margin-bottom: 0;
-    }
-    .stat-item {
-        display: table-cell;
-        vertical-align: top;
-        width: 33%;
-        padding: 0 10px;
-        border-right: 1px solid #ddd;
-    }
-    .stat-item:first-child {
-        padding-left: 0;
-    }
-    .stat-item:last-child {
-        border-right: none;
-        padding-right: 0;
-    }
-    .stat-item .label {
-        display: block;
-        font-size: 10pt;
-        color: #444;
-        font-weight: 600;
-        text-transform: uppercase;
-        margin-bottom: 5px;
-    }
-    .period-label {
-        color: #555;
-    }
-    .value-group .cost {
-        font-size: 14pt;
-        color: #000;
-        font-weight: 700;
-    }
-    .value-group .kwh {
-        font-size: 10pt;
-        color: #666;
-    }
-    .device-list {
-        display: block;
-        margin-top: 0;
-    }
-    .device-item {
-        display: flex;
-        justify-content: space-between;
-        border: none;
-        border-bottom: 1px solid #ccc;
-        padding: 10px 0;
-        margin: 0;
-        background: 0 0;
-        align-items: flex-start;
-    }
-    .device-item:last-child,
-    .fin-row {
-        border-bottom: none;
-    }
-    .dev-info {
-        flex: 1 1 14rem;
-        min-width: 0;
-        margin-right: 20px;
-    }
-    .dev-name {
-        color: #000;
-        font-size: 12pt;
-        margin: 0 0 2px;
-        font-weight: 600;
-    }
-    .dev-meta {
-        color: #333;
-        font-size: 10pt;
-    }
-    .dev-schedule-list {
-        border-left: 2px solid #ccc;
-        padding-left: 8px;
-        margin-top: 4px;
-        display: block !important;
-    }
-    .fin-label,
-    .dev-financials .fin-header,
-    .sch-item {
-        color: #555;
-    }
-    .dev-financials {
-        display: block;
-        flex: 0 0 auto;
-        min-width: 0;
-        margin-right: 0;
-    }
-    .fin-row {
-        display: grid;
-        grid-template-columns: auto minmax(max-content, 1fr) max-content;
-        gap: 10px;
-        color: #000;
-        padding: 2px 0;
-    }
-    .fin-price {
-        color: #000;
-        font-weight: 600;
-    }
-    .fin-row.total {
-        border-top: 1px solid #ccc;
-        color: #000;
-    }
 }
 .input-error {
     border-color: var(--danger) !important;
@@ -936,8 +667,6 @@ input[type="number"] {
         transform: translateX(4px);
     }
 }
-/* Messages next to a field, inside a row or under a list; a form's save error above its buttons.
-   The text says what is wrong (never the colour alone). */
 .field-error,
 .form-error {
     display: flex;
@@ -964,6 +693,10 @@ input[type="number"] {
 }
 .msg-icon {
     flex: 0 0 auto;
+}
+.app-footer {
+    font-size: 0.8rem;
+    color: var(--text-muted);
 }
 .hint {
     font-size: 0.8rem;
@@ -1127,106 +860,15 @@ input[type="number"] {
     border-bottom: 1px ridge;
     margin-bottom: 4px;
 }
-@media screen and (max-width: 768px) {
-    .app-header {
-        flex-direction: column;
-        align-items: center;
-        gap: 12px;
-    }
-    #app,
-    .dashboard-grid {
-        gap: 16px;
-    }
-    .header-actions {
-        width: 100%;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-    }
-    .nav-menu {
-        flex-wrap: wrap;
-        justify-content: center;
-    }
-    .nav-menu .btn {
-        flex-grow: 1;
-        text-align: center;
-        font-size: 0.8rem;
-    }
-    #app {
-        padding: 10px;
-    }
-    .card,
-    .modal-body {
-        padding: 16px;
-    }
-    .card h2 {
-        font-size: 1.1rem;
-    }
-    .stat-item .label {
-        justify-content: space-between;
-    }
-    .modal-footer {
-        flex-wrap: wrap;
-    }
-    .form-row {
-        flex-direction: column;
-        gap: 10px;
-    }
-    .tariff-selector {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-    .tariff-opt {
-        min-width: 45%;
-        text-align: center;
-        flex: 1;
-    }
-    .summary-stats {
-        gap: 10px;
-    }
-    .stat-item {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 8px;
-    }
-    .stat-item .label {
-        font-size: 0.85rem;
-        display: flex;
-        width: 100%;
-        align-items: center;
-    }
-    .value-group {
-        text-align: left;
-        width: 100%;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 0 12px;
-    }
-    button,
-    input {
-        min-height: 38px;
-    }
-    .day-label {
-        min-height: 38px;
-        min-width: 2.6rem;
-    }
-}
-/* the transparent weekday checkbox is exactly as big as its chip */
 .day-chip .day-check {
     min-height: 0;
 }
-
-/* ===== Quick save slots ===== */
 .header-right {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 8px;
 }
-/* One group per slot: the slot button, then "Zmień nazwę" (✎) and "Usuń" (✕) of a saved profile
-   as separate buttons (not inside the slot button, so a near miss never switches the profile). */
 .quick-slots {
     display: flex;
     flex-wrap: wrap;
@@ -1322,15 +964,12 @@ input[type="number"] {
     border-color: var(--primary);
     background: rgba(35, 134, 54, 0.25);
 }
-
-/* ===== Custom date range ===== */
 .custom-range-box {
     margin-top: 20px;
     border-top: 1px solid var(--border-color);
     padding-top: 15px;
     text-align: left;
 }
-/* the legend sits inside the box, not on its border line */
 .custom-range-box > .range-label {
     float: left;
     width: 100%;
@@ -1373,8 +1012,17 @@ input[type="number"] {
 #apply-range-btn {
     margin-top: 10px;
 }
-
-/* ===== ZmiennaX: day tabs and editing several days at once ===== */
+@media (max-width: 350px) {
+    .range-inputs {
+        flex-wrap: wrap;
+    }
+    .range-field {
+        flex-basis: 100%;
+    }
+    .range-dash {
+        display: none;
+    }
+}
 .day-tabs-nav {
     display: flex;
     flex-wrap: wrap;
@@ -1394,6 +1042,7 @@ input[type="number"] {
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     cursor: pointer;
+    position: relative;
 }
 .day-tab:hover {
     border-color: var(--accent);
@@ -1407,11 +1056,6 @@ input[type="number"] {
 }
 .day-tab-bulk {
     margin-left: 6px;
-}
-/* a day with a problem: a red "!" on the tab's corner (and "— błąd" for screen readers); it
-   covers the corner instead of widening the tab, so the tabs do not move */
-.day-tab {
-    position: relative;
 }
 .day-tab.has-error {
     border-color: #ff7b72;
@@ -1494,15 +1138,35 @@ input[type="number"] {
 .bulk-msg.error {
     color: #ff7b72;
 }
-
-/* ===== Messages at the top of the page (js/notice.js) ===== */
 .notices {
+    position: sticky;
+    top: 0;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    max-height: 40vh;
+    overflow-y: auto;
 }
 .notices:empty {
-    display: none;
+    position: absolute;
+}
+.boot-note {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    padding: 12px 20px;
+    text-align: center;
+    background: var(--bg-card);
+    visibility: hidden;
+    animation: bootNote 0s 2s forwards;
+}
+@keyframes bootNote {
+    to {
+        visibility: visible;
+    }
 }
 .notice {
     display: flex;
@@ -1510,18 +1174,20 @@ input[type="number"] {
     gap: 12px;
     padding: 10px 14px;
     border-radius: var(--radius-sm);
+    flex: 0 0 auto;
     border: 1px solid rgba(210, 153, 34, 0.55);
-    background: rgba(210, 153, 34, 0.12);
+    background: linear-gradient(rgba(210, 153, 34, 0.12), rgba(210, 153, 34, 0.12)), var(--bg-card);
+    animation: 0.3s ease-out modalSlide;
     color: var(--text-main);
     font-size: 0.9rem;
 }
 .notice-error {
     border-color: rgba(248, 81, 73, 0.55);
-    background: rgba(248, 81, 73, 0.12);
+    background: linear-gradient(rgba(248, 81, 73, 0.12), rgba(248, 81, 73, 0.12)), var(--bg-card);
 }
 .notice-info {
     border-color: rgba(88, 166, 255, 0.5);
-    background: rgba(88, 166, 255, 0.1);
+    background: linear-gradient(rgba(88, 166, 255, 0.1), rgba(88, 166, 255, 0.1)), var(--bg-card);
 }
 .notice-body {
     flex: 1;
@@ -1568,8 +1234,6 @@ input[type="number"] {
     color: var(--text-main);
     border-color: var(--border-color);
 }
-
-/* Add buttons at their row limit, year arrows at the year limit */
 .btn:disabled,
 .btn:disabled:hover,
 .year-btn:disabled {
@@ -1577,13 +1241,264 @@ input[type="number"] {
     cursor: not-allowed;
     transform: none;
 }
-
+@media screen {
+    .card {
+        background:
+            linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 40%),
+            var(--bg-card);
+        border-radius: 16px;
+        transition:
+            border-color 0.25s ease,
+            box-shadow 0.25s ease;
+    }
+    .card:hover {
+        border-color: #3d4653;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .stat-item {
+        position: relative;
+        overflow: hidden;
+        border-radius: 10px;
+        padding-left: 16px;
+        transition:
+            border-color 0.2s ease,
+            transform 0.2s ease;
+        flex-wrap: wrap;
+    }
+    .stat-item::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        background: linear-gradient(180deg, var(--primary), rgba(35, 134, 54, 0.1));
+    }
+    .stat-item:hover {
+        border-color: rgba(46, 160, 67, 0.4);
+    }
+    .value-group .cost {
+        letter-spacing: -0.02em;
+    }
+    .period-footnote {
+        flex-basis: 100%;
+        font-size: 0.75rem;
+        color: var(--accent);
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px dashed rgba(255, 255, 255, 0.08);
+        text-align: right;
+        line-height: 1.5;
+    }
+    .btn {
+        border-radius: 8px;
+    }
+    .btn-primary {
+        background: var(--primary);
+        box-shadow: 0 2px 10px rgba(35, 134, 54, 0.35);
+    }
+    .btn-primary:hover {
+        background: var(--primary-hover);
+        box-shadow: 0 4px 16px rgba(46, 160, 67, 0.45);
+        transform: translateY(-1px);
+    }
+    .btn:active {
+        transform: scale(0.97);
+    }
+    .btn-danger:hover {
+        box-shadow: 0 2px 12px rgba(218, 54, 51, 0.25);
+    }
+    .zone-del-btn,
+    .schedule-del-btn {
+        width: 30px;
+        height: 30px;
+        min-height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        padding: 0;
+        font-size: 0.8rem;
+        line-height: 1;
+        background: var(--bg-input);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        color: var(--text-muted);
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+    .zone-del-btn:hover,
+    .schedule-del-btn:hover {
+        color: #f85149;
+        border-color: rgba(218, 54, 51, 0.5);
+        background: rgba(218, 54, 51, 0.12);
+    }
+    .modal-backdrop {
+        background: rgba(3, 5, 9, 0.72);
+        backdrop-filter: blur(14px) saturate(1.3);
+        -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    }
+    .modal {
+        background:
+            linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0) 30%),
+            var(--bg-card);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 16px;
+        box-shadow:
+            0 24px 60px rgba(0, 0, 0, 0.6),
+            inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .modal-header {
+        background: rgba(255, 255, 255, 0.015);
+    }
+    .modal-footer {
+        justify-content: center;
+        gap: 10px;
+    }
+    .form-group :is(input, select):focus,
+    .row-fields input:focus,
+    .range-inputs input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
+        outline: none;
+    }
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+    .device-item {
+        transition:
+            border-color 0.2s ease,
+            transform 0.2s ease,
+            box-shadow 0.2s ease;
+    }
+    .device-item:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+    }
+    .month-btn.selected {
+        background: var(--primary);
+        box-shadow: 0 2px 12px rgba(35, 134, 54, 0.5);
+    }
+    .slot-chip.active {
+        background: rgba(35, 134, 54, 0.12);
+    }
+    .empty-state {
+        color: var(--text-muted);
+        text-align: center;
+        padding: 32px 16px;
+        border: 1px dashed var(--border-color);
+        border-radius: 10px;
+    }
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--border-color);
+        border-radius: 6px;
+        border: 2px solid var(--bg-dark);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: #3c444d;
+    }
+    .value-group .cost,
+    .value-group .kwh,
+    .fin-val,
+    .fin-price {
+        white-space: nowrap;
+    }
+}
 @media screen and (max-width: 768px) {
+    .app-header {
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+    }
+    #app,
+    .dashboard-grid {
+        gap: 16px;
+    }
+    .header-actions {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    .nav-menu {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    .nav-menu .btn {
+        flex-grow: 1;
+        text-align: center;
+        font-size: 0.8rem;
+    }
+    #app {
+        padding: 10px;
+    }
+    .card,
+    .modal-body {
+        padding: 16px;
+    }
+    .card h2 {
+        font-size: 1.1rem;
+    }
+    .modal-footer {
+        flex-wrap: wrap;
+    }
+    .form-row {
+        flex-direction: column;
+        gap: 10px;
+    }
+    .tariff-selector {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .tariff-opt {
+        min-width: 45%;
+        text-align: center;
+        flex: 1;
+    }
+    .summary-stats {
+        gap: 10px;
+    }
+    .stat-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+    .stat-item .label {
+        justify-content: space-between;
+        font-size: 0.85rem;
+        display: flex;
+        width: 100%;
+        align-items: center;
+    }
+    .value-group {
+        text-align: left;
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 0 12px;
+    }
+    button,
+    input {
+        min-height: 38px;
+    }
+    .day-label {
+        min-height: 38px;
+        min-width: 2.6rem;
+    }
     .header-right {
         width: 100%;
         align-items: stretch;
     }
-    /* three slots side by side; under each saved slot its ✎ and ✕ buttons */
     .quick-slots {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1618,222 +1533,6 @@ input[type="number"] {
     .slot-name {
         min-width: 0;
     }
-}
-
-/* ============================================================
-   Modern polish layer (screen only — print styles stay intact)
-   ============================================================ */
-@media screen {
-    body {
-        background:
-            radial-gradient(ellipse 60% 40% at 15% -5%, rgba(35, 134, 54, 0.14), transparent 60%),
-            radial-gradient(ellipse 50% 35% at 90% 0%, rgba(88, 166, 255, 0.1), transparent 60%),
-            var(--bg-dark);
-    }
-
-    /* Cards — subtle glass + gradient edge */
-    .card {
-        background:
-            linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 40%),
-            var(--bg-card);
-        border-radius: 16px;
-        transition:
-            border-color 0.25s ease,
-            box-shadow 0.25s ease;
-    }
-    .card:hover {
-        border-color: #3d4653;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    }
-
-    /* Summary tiles — accent bar + stronger numbers */
-    .stat-item {
-        position: relative;
-        overflow: hidden;
-        border-radius: 10px;
-        padding-left: 16px;
-        transition:
-            border-color 0.2s ease,
-            transform 0.2s ease;
-    }
-    .stat-item::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 0;
-        bottom: 0;
-        width: 3px;
-        background: linear-gradient(180deg, var(--primary), rgba(35, 134, 54, 0.1));
-    }
-    .stat-item:hover {
-        border-color: rgba(46, 160, 67, 0.4);
-    }
-    .value-group .cost {
-        font-size: 1.25rem;
-        letter-spacing: -0.02em;
-    }
-    .stat-item {
-        flex-wrap: wrap;
-    }
-    .period-footnote {
-        flex-basis: 100%;
-        font-size: 0.75rem;
-        color: var(--accent);
-        margin-top: 8px;
-        padding-top: 6px;
-        border-top: 1px dashed rgba(255, 255, 255, 0.08);
-        text-align: right;
-        line-height: 1.5;
-    }
-
-    /* Buttons */
-    .btn {
-        border-radius: 8px;
-    }
-    /* solid colours: white text keeps at least 4.5:1 everywhere on the button (a lighter
-       gradient start and a lighter hover were down to 3.4:1 and 2.6:1) */
-    .btn-primary {
-        background: var(--primary);
-        box-shadow: 0 2px 10px rgba(35, 134, 54, 0.35);
-    }
-    .btn-primary:hover {
-        background: var(--primary-hover);
-        box-shadow: 0 4px 16px rgba(46, 160, 67, 0.45);
-        transform: translateY(-1px);
-    }
-    .btn:active {
-        transform: scale(0.97);
-    }
-    .btn-danger:hover {
-        box-shadow: 0 2px 12px rgba(218, 54, 51, 0.25);
-    }
-
-    /* Row delete buttons (✕) — consistent with the design system */
-    .zone-del-btn,
-    .schedule-del-btn {
-        width: 30px;
-        height: 30px;
-        min-height: 30px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        padding: 0;
-        font-size: 0.8rem;
-        line-height: 1;
-        background: var(--bg-input);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
-        color: var(--text-muted);
-        transition: all 0.2s ease;
-        cursor: pointer;
-    }
-    .zone-del-btn:hover,
-    .schedule-del-btn:hover {
-        color: #f85149;
-        border-color: rgba(218, 54, 51, 0.5);
-        background: rgba(218, 54, 51, 0.12);
-    }
-
-    /* Modals — glass, glow, deep shadow, centered footer */
-    .modal-backdrop {
-        background: rgba(3, 5, 9, 0.72);
-        backdrop-filter: blur(14px) saturate(1.3);
-        -webkit-backdrop-filter: blur(14px) saturate(1.3);
-    }
-    .modal {
-        background:
-            linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0) 30%),
-            var(--bg-card);
-        border: 1px solid rgba(255, 255, 255, 0.09);
-        border-radius: 16px;
-        box-shadow:
-            0 24px 60px rgba(0, 0, 0, 0.6),
-            inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-    .modal-header {
-        background: rgba(255, 255, 255, 0.015);
-    }
-    .modal-footer {
-        justify-content: center;
-        gap: 10px;
-    }
-
-    /* Inputs — focus glow */
-    .form-group input:focus,
-    .row-fields input:focus,
-    .range-inputs input:focus {
-        border-color: var(--accent);
-        box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
-        outline: none;
-    }
-    :focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-    }
-
-    /* Device rows */
-    .device-item {
-        border-radius: 10px;
-        transition:
-            border-color 0.2s ease,
-            transform 0.2s ease,
-            box-shadow 0.2s ease;
-    }
-    .device-item:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
-    }
-
-    /* Calendar */
-    .month-btn.selected {
-        background: var(--primary);
-        box-shadow: 0 2px 12px rgba(35, 134, 54, 0.5);
-    }
-
-    /* Quick slots */
-    .slot-chip.active {
-        background: rgba(35, 134, 54, 0.12);
-    }
-
-    .empty-state {
-        color: var(--text-muted);
-        text-align: center;
-        padding: 32px 16px;
-        border: 1px dashed var(--border-color);
-        border-radius: 10px;
-    }
-
-    /* Scrollbars */
-    ::-webkit-scrollbar {
-        width: 10px;
-        height: 10px;
-    }
-    ::-webkit-scrollbar-track {
-        background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-        background: var(--border-color);
-        border-radius: 6px;
-        border: 2px solid var(--bg-dark);
-    }
-    ::-webkit-scrollbar-thumb:hover {
-        background: #3c444d;
-    }
-
-    /* Numbers never break away from their units */
-    .value-group .cost,
-    .value-group .kwh,
-    .fin-val,
-    .fin-price {
-        white-space: nowrap;
-    }
-}
-
-/* ============================================================
-   Mobile refinements
-   ============================================================ */
-@media screen and (max-width: 768px) {
     .card-header {
         flex-direction: column;
         align-items: stretch;
@@ -1851,11 +1550,208 @@ input[type="number"] {
         max-width: 200px;
     }
 }
-
-/* ============================================================
-   Print refinements
-   ============================================================ */
 @media print {
+    :root {
+        color-scheme: light;
+    }
+    html {
+        background: #fff;
+    }
+    body {
+        color: #000;
+        background: #fff;
+        font-size: 11pt;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .card {
+        margin-bottom: 20px;
+    }
+    .card h2 {
+        border-bottom: 2px solid #000;
+    }
+    .stat-item,
+    .value-group {
+        text-align: center;
+    }
+    @page {
+        margin: 1.5cm;
+    }
+    .btn,
+    .dev-actions,
+    .modal-container,
+    .non-printable {
+        display: none !important;
+    }
+    .print-only {
+        display: block;
+    }
+    #print-info {
+        margin-bottom: 18px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #000;
+    }
+    .print-title {
+        font-size: 16pt;
+        font-weight: 700;
+        margin-bottom: 6px;
+    }
+    .print-meta {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 2px 10px;
+        font-size: 10pt;
+    }
+    .print-meta > div {
+        display: contents;
+    }
+    .print-meta dt {
+        font-weight: 600;
+    }
+    .print-meta dd {
+        overflow-wrap: anywhere;
+    }
+    .print-line {
+        display: block;
+    }
+    .card,
+    .stat-item {
+        border: none;
+        background: 0 0;
+    }
+    .dashboard-grid {
+        display: block;
+    }
+    .card {
+        box-shadow: none;
+        padding: 0;
+        break-inside: auto;
+    }
+    .summary-card,
+    .device-item {
+        break-inside: avoid;
+    }
+    .card h2,
+    .card-header {
+        break-after: avoid;
+        margin-bottom: 10px;
+    }
+    .card-header {
+        display: block;
+    }
+    .card h2 {
+        color: #000;
+        font-size: 14pt;
+        padding-bottom: 5px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    .summary-stats {
+        display: table;
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 0;
+    }
+    .stat-item {
+        display: table-cell;
+        vertical-align: top;
+        width: 33%;
+        padding: 0 10px;
+        border-right: 1px solid #ddd;
+    }
+    .stat-item:first-child {
+        padding-left: 0;
+    }
+    .stat-item:last-child {
+        border-right: none;
+        padding-right: 0;
+    }
+    .stat-item .label {
+        display: block;
+        font-size: 10pt;
+        color: #444;
+        font-weight: 600;
+        text-transform: uppercase;
+        margin-bottom: 5px;
+    }
+    .period-label {
+        color: #555;
+    }
+    .value-group .cost {
+        font-size: 14pt;
+        color: #000;
+        font-weight: 700;
+    }
+    .value-group .kwh {
+        font-size: 10pt;
+        color: #666;
+    }
+    .device-list {
+        display: block;
+        margin-top: 0;
+    }
+    .device-item {
+        display: flex;
+        justify-content: space-between;
+        border: none;
+        border-bottom: 1px solid #ccc;
+        border-radius: 0;
+        padding: 10px 0;
+        margin: 0;
+        background: 0 0;
+        align-items: flex-start;
+    }
+    .device-item:last-child,
+    .fin-row {
+        border-bottom: none;
+    }
+    .dev-info {
+        flex: 1 1 14rem;
+        min-width: 0;
+        margin-right: 20px;
+    }
+    .dev-name {
+        color: #000;
+        font-size: 12pt;
+        margin: 0 0 2px;
+        font-weight: 600;
+    }
+    .dev-meta {
+        color: #333;
+        font-size: 10pt;
+    }
+    .dev-schedule-list {
+        border-left: 2px solid #ccc;
+        padding-left: 8px;
+        margin-top: 4px;
+        display: block !important;
+    }
+    .fin-label,
+    .dev-financials .fin-header,
+    .sch-item {
+        color: #555;
+    }
+    .dev-financials {
+        display: block;
+        flex: 0 0 auto;
+        min-width: 0;
+        margin-right: 0;
+    }
+    .fin-row {
+        display: grid;
+        grid-template-columns: auto minmax(max-content, 1fr) max-content;
+        gap: 10px;
+        color: #000;
+        padding: 2px 0;
+    }
+    .fin-price {
+        color: #000;
+        font-weight: 600;
+    }
+    .fin-row.total {
+        border-top: 1px solid #ccc;
+        color: #000;
+    }
     .value-group .cost,
     .value-group .kwh,
     .fin-val,
@@ -1882,11 +1778,6 @@ input[type="number"] {
         color: #000;
     }
 }
-
-/* ============================================================
-   Touch screens: every control at least 44 × 44 px
-   (last, so it wins over the sizes above)
-   ============================================================ */
 @media (pointer: coarse) {
     .btn,
     .slot-chip,
@@ -1919,10 +1810,11 @@ input[type="number"] {
         min-width: 44px;
         justify-content: center;
     }
-    .form-group input,
+    .form-group :is(input, select),
     .row-fields input,
-    .range-field input {
+    .range-field input[type="date"] {
         min-height: 44px;
+        font-size: 1rem;
     }
     .day-label {
         min-height: 44px;
@@ -1939,13 +1831,318 @@ input[type="number"] {
         height: 22px;
     }
 }
-
-/* ============================================================
-   Windows High Contrast (forced colours). The browser replaces the page's colours there, so a
-   selected chip, tab, month or profile would look like the others: they get the system
-   highlight colours instead. Controls get a visible edge, focus stays visible, dialogs have a
-   border (their shadows are gone in this mode).
-   ============================================================ */
+.card-header h2 {
+    margin-bottom: 0;
+}
+.list-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 16px;
+}
+.order-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.order-box select,
+#export-link {
+    background: var(--bg-input);
+    color: #fff;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    padding: 6px 8px;
+    color-scheme: dark;
+}
+#export-link {
+    width: 100%;
+    margin-top: 8px;
+}
+.share {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+.share-track {
+    flex: 1 1 auto;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+.share-bar {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+}
+.share-text {
+    white-space: nowrap;
+}
+.skipped-title {
+    margin: 20px 0 8px;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+.device-item.is-off {
+    border-style: dashed;
+    background: transparent;
+}
+.is-off .dev-name,
+.is-off .fin-price {
+    color: var(--text-muted);
+}
+.dev-more {
+    display: contents;
+}
+.more-btn {
+    display: none;
+}
+@container (max-width: 560px) {
+    .device-item {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .dev-info,
+    .dev-financials {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+    .fin-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 8px;
+    }
+    .fin-label {
+        flex: 0 0 auto;
+        min-width: 56px;
+    }
+    .fin-row .fin-val {
+        flex: 1 0 auto;
+    }
+    .fin-row .fin-price {
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+    .dev-actions {
+        justify-content: center;
+        gap: 10px;
+        margin-left: 0;
+    }
+    .dev-actions .btn {
+        flex: 1;
+        max-width: 170px;
+        text-align: center;
+        padding: 8px;
+    }
+    .dev-actions {
+        flex-wrap: wrap;
+    }
+    .more-btn {
+        display: block;
+    }
+    .dev-more {
+        display: none;
+        flex: 1 0 100%;
+        order: 1;
+        justify-content: center;
+        gap: 10px;
+    }
+    .more-open .dev-more {
+        display: flex;
+    }
+}
+.skipped-line {
+    margin-top: 12px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+.helper-box {
+    margin-bottom: 16px;
+    padding: 8px 12px;
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius-sm);
+}
+.helper-box summary {
+    padding: 4px 0;
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--accent);
+}
+.helper-box[open] summary {
+    margin-bottom: 12px;
+}
+@media (min-width: 769px) {
+    .helper-box .form-row {
+        align-items: flex-end;
+    }
+    #device-usage {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    }
+    #device-usage.in-pairs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.helper-box .form-group {
+    margin-bottom: 0;
+}
+.helper-box .btn {
+    margin-top: 10px;
+}
+.helper-done {
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: var(--money);
+}
+.helper-done:empty {
+    display: none;
+}
+.check-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    font-size: 0.9rem;
+}
+.check-line input,
+.pick-line input {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary);
+}
+#presets-modal,
+#compare-modal {
+    max-width: 640px;
+}
+.preset-group h3 {
+    margin: 16px 0 8px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.preset-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: 8px;
+}
+.preset-item {
+    padding: 8px 12px;
+    text-align: left;
+    background: var(--bg-input);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.preset-item strong {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #fff;
+}
+.preset-item:hover {
+    border-color: var(--accent);
+}
+.compare-list,
+.pick-list,
+.choice-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    list-style: none;
+}
+.compare-list {
+    margin-top: 12px;
+}
+.compare-item {
+    padding: 12px 16px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+.compare-item.best {
+    border-color: var(--money);
+}
+.compare-item h3 {
+    font-size: 1rem;
+    color: #fff;
+}
+.compare-desc {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+.compare-example {
+    margin-top: 4px;
+    font-size: 0.85rem;
+    color: #d29922;
+}
+.compare-sums {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    margin: 8px 0;
+}
+.compare-sums div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+.compare-sums dt {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.compare-sums dd {
+    font-weight: 600;
+    color: var(--money);
+}
+.compare-diff {
+    margin-bottom: 8px;
+    font-size: 0.9rem;
+}
+.tag {
+    padding: 1px 8px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    vertical-align: 2px;
+    color: var(--text-muted);
+}
+.tag-best {
+    color: var(--money);
+}
+.pick-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.pick-line label span {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+@media (min-width: 1700px) {
+    #app {
+        max-width: 1720px;
+    }
+    .dashboard-grid {
+        grid-template-columns: 420px minmax(0, 1fr);
+    }
+    .device-items {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
 @media (forced-colors: active) {
     .day-label,
     .tariff-opt,
@@ -1977,7 +2174,7 @@ input[type="number"] {
         color: Highlight;
     }
     .day-check:focus-visible + .day-label,
-    .form-group input:focus,
+    .form-group :is(input, select):focus,
     .row-fields input:focus,
     .range-inputs input:focus {
         outline: 2px solid CanvasText;
@@ -1991,10 +2188,6 @@ input[type="number"] {
         border: 2px solid CanvasText;
     }
 }
-
-/* ============================================================
-   Less motion when the system asks for it: no sliding dialogs, shaking fields or lifting rows.
-   ============================================================ */
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

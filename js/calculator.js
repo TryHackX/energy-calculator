@@ -1,40 +1,22 @@
-// Cost engine. For every device it works out one value per weekday (kWh and zł of a Monday, a
-// Tuesday, …) and multiplies them by how many of each weekday the period has. The weekday counts
-// come from calendar arithmetic, so a refresh takes the same time for 30 days or for 100 years.
-//
-// Model (README, "Model obliczeń"):
-//   - a schedule window crossing midnight (22:00–06:00) is billed on the day it starts, with that
-//     day's tariff zones; "00:00" as an end time means 24:00; 00:00–00:00 is the whole day;
-//   - windows of one device that overlap on a day are counted once (a device is on or off);
-//   - every day has 24 hours (daylight saving time is not modelled).
-// Guards: values are read with the rules of js/rules.js; a time, number, day or tariff that does
-// not pass is not billed at all (an empty time is never taken as midnight).
-import { DAYS, windowParts, cleanDays, checkPower, checkQty, normalizeTariff, normalizePeriod } from "./rules.js";
-import { dayNumber, daysInMonth, daysInYear, weekdayCounts, parseISODate } from "./calendar.js";
-import { TariffState, DeviceState } from "./state.js";
+import { DAYS, windowParts, cleanDays, checkPower, checkQty, checkDuty, normalizeTariff, normalizePeriod, labelWeekKwh } from "./rules.js";
+import { dayNumber, dateFromDayNumber, daysInMonth, daysInYear, weekdayCounts, holidayCounts, parseISODate } from "./calendar.js";
 
-const ZERO = Object.freeze({ dayKw: 0, dayCost: 0, monthKw: 0, monthCost: 0, yearKw: 0, yearCost: 0 });
+const SUNDAY = 6;
 
-// Priced parts of each weekday: 7 lists of { start, end, price } (minutes), or null for an invalid tariff.
 function tariffDays(tariff) {
-    let t;
-    try {
-        t = normalizeTariff(tariff, { policy: "lenient" }).tariff;
-    } catch {
-        t = null;
-    }
+    const t = normalizeTariff(tariff, { policy: "lenient" }).tariff;
     if (!t) return null;
     const parts = (zones) =>
         zones.flatMap((z) => windowParts(z.from, z.to).map(([start, end]) => ({ start, end, price: z.price })));
-    if (t.type === "fixed") return DAYS.map(() => [{ start: 0, end: 1440, price: t.price }]);
+    const fees = t.fees || 0;
+    if (t.type === "fixed") return { days: DAYS.map(() => [{ start: 0, end: 1440, price: t.price }]), holidays: false, fees };
     if (t.type === "variable") {
         const p = parts(t.zones);
-        return DAYS.map(() => p);
+        return { days: DAYS.map(() => p), holidays: false, fees };
     }
-    return DAYS.map((d) => parts(t.days[d]));
+    return { days: DAYS.map((d) => parts(t.days[d])), holidays: t.holidays === true, fees };
 }
 
-// Merges [start, end) pairs into disjoint ones.
 function union(parts) {
     const sorted = parts.slice().sort((a, b) => a[0] - b[0]),
         out = [];
@@ -44,47 +26,56 @@ function union(parts) {
     return out;
 }
 
-// One device: kWh and cost of each weekday (index 0 = poniedziałek).
-function deviceWeek(device, days) {
-    const kwh = [0, 0, 0, 0, 0, 0, 0],
-        cost = [0, 0, 0, 0, 0, 0, 0];
-    if (!days || !device || typeof device !== "object" || !Array.isArray(device.schedule)) return { kwh, cost };
-    const power = checkPower(device.power),
-        qty = checkQty(device.qty);
-    if (power.error || qty.error) return { kwh, cost };
-    const kw = (power.value * qty.value) / 1000;
+function workingHours(device) {
     const on = DAYS.map(() => []);
     for (const s of device.schedule) {
         if (!s || typeof s !== "object") continue;
         const w = windowParts(s.from, s.to),
             d = cleanDays(s.days);
         if (!w || !d) continue;
-        for (const day of d.days) on[DAYS.indexOf(day)].push(...w.map((p) => p.slice()));
+        for (const day of d.days) w.forEach((p, i) => on[(DAYS.indexOf(day) + i) % 7].push(p.slice()));
     }
-    for (let k = 0; k < 7; k++) {
-        let minutes = 0,
-            priced = 0;
-        for (const [a, b] of union(on[k])) {
-            minutes += b - a;
-            for (const z of days[k]) {
-                const lo = Math.max(a, z.start),
-                    hi = Math.min(b, z.end);
-                if (hi > lo) priced += (hi - lo) * z.price;
-            }
+    return on.map(union);
+}
+
+const minutesOf = (parts) => parts.reduce((sum, [a, b]) => sum + b - a, 0);
+
+function pricedMinutes(parts, zones) {
+    let priced = 0;
+    for (const [a, b] of parts)
+        for (const z of zones) {
+            const lo = Math.max(a, z.start),
+                hi = Math.min(b, z.end);
+            if (hi > lo) priced += (hi - lo) * z.price;
         }
-        kwh[k] = (minutes / 60) * kw;
-        cost[k] = (priced / 60) * kw;
+    return priced;
+}
+
+function kilowatts(device, hours) {
+    const power = checkPower(device.power),
+        qty = checkQty(device.qty);
+    if (power.error || qty.error) return 0;
+    if (device.label) {
+        const minutes = hours.reduce((sum, parts) => sum + minutesOf(parts), 0);
+        return minutes ? (labelWeekKwh(device.label) * 60 * qty.value) / minutes : 0;
     }
-    return { kwh, cost };
+    const duty = device.duty === undefined ? { value: 100 } : checkDuty(device.duty);
+    return (power.value * qty.value * (duty.value ?? 100)) / 100000;
 }
 
-// Weekday counts of a calendar year (index 0 = poniedziałek).
-function getDayCountsForYear(y) {
-    return weekdayCounts(dayNumber(y, 1, 1), daysInYear(y));
+function deviceWeek(device, tariff) {
+    const week = { kwh: DAYS.map(() => 0), cost: DAYS.map(() => 0), extra: DAYS.map(() => 0) };
+    if (!device || typeof device !== "object" || !Array.isArray(device.schedule)) return week;
+    const hours = workingHours(device),
+        kw = kilowatts(device, hours);
+    hours.forEach((parts, k) => {
+        week.kwh[k] = (minutesOf(parts) / 60) * kw;
+        week.cost[k] = (pricedMinutes(parts, tariff.days[k]) / 60) * kw;
+        if (tariff.holidays) week.extra[k] = (pricedMinutes(parts, tariff.days[SUNDAY]) / 60) * kw - week.cost[k];
+    });
+    return week;
 }
 
-// { kind: "standard" | "month" | "range", first: day number, days, year } for a period; a period
-// that does not pass the rules is taken as the standard 30 days.
 function periodSpan(period) {
     const p = normalizePeriod(period).period;
     if (p && p.type === "range") {
@@ -99,64 +90,84 @@ function periodSpan(period) {
 
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 const sum = (a) => a.reduce((s, x) => s + x, 0);
+const countDays = (first, days) => ({ week: weekdayCounts(first, days), holidays: holidayCounts(first, days) });
 
-function statsOf(week, span, yearCounts) {
-    const yearKw = dot(yearCounts, week.kwh),
-        yearCost = dot(yearCounts, week.cost);
-    if (span.kind === "standard") {
+function calendarOf(period) {
+    const span = periodSpan(period);
+    return {
+        ...span,
+        counts: span.kind === "standard" ? null : countDays(span.first, span.days),
+        yearCounts: countDays(dayNumber(span.year, 1, 1), daysInYear(span.year)),
+    };
+}
+
+const costOf = (week, counts) => dot(counts.week, week.cost) + dot(counts.holidays, week.extra);
+
+function statsOf(week, calendar) {
+    const yearKw = dot(calendar.yearCounts.week, week.kwh),
+        yearCost = costOf(week, calendar.yearCounts);
+    if (!calendar.counts) {
         const dailyKw = sum(week.kwh) / 7,
             dailyCost = sum(week.cost) / 7;
         return { dailyKw, dailyCost, monthKw: 30 * dailyKw, monthCost: 30 * dailyCost, yearKw, yearCost, days: 30, isExact: false };
     }
-    const counts = weekdayCounts(span.first, span.days),
-        monthKw = dot(counts, week.kwh),
-        monthCost = dot(counts, week.cost);
+    const monthKw = dot(calendar.counts.week, week.kwh),
+        monthCost = costOf(week, calendar.counts);
     return {
-        dailyKw: monthKw / span.days,
-        dailyCost: monthCost / span.days,
+        dailyKw: monthKw / calendar.days,
+        dailyCost: monthCost / calendar.days,
         monthKw,
         monthCost,
         yearKw,
         yearCost,
-        days: span.days,
+        days: calendar.days,
         isExact: true,
     };
 }
 
-// Figures of one device for a period. "month*" = the whole period (30 days, the month or the
-// range); "year*" = the calendar year of the period (see computeTotals).
-export function calculateDeviceStats(device, tariff, period = null) {
-    const span = periodSpan(period);
-    return statsOf(deviceWeek(device, tariffDays(tariff)), span, getDayCountsForYear(span.year));
+function monthsIn(calendar) {
+    if (calendar.kind !== "range") return 1;
+    let months = 0;
+    for (let n = calendar.first, left = calendar.days; left > 0; ) {
+        const { y, m, d } = dateFromDayNumber(n),
+            all = daysInMonth(y, m),
+            take = Math.min(left, all - d + 1);
+        months += take / all;
+        n += take;
+        left -= take;
+    }
+    return months;
 }
 
-// Everything the dashboard shows, computed once per refresh: totals and the figures per device.
-// year = the calendar year of "Rocznie": the current year (standard 30 days), the selected
-// month's year, or the year the custom range starts in.
+const NO_TARIFF = { days: DAYS.map(() => []), holidays: false, fees: 0 };
+
+export function calculateDeviceStats(device, tariff, period = null) {
+    return statsOf(deviceWeek(device, tariffDays(tariff) || NO_TARIFF), calendarOf(period));
+}
+
 export function computeTotals(tariff, devices, period = null) {
-    const span = periodSpan(period),
+    const calendar = calendarOf(period),
         days = tariffDays(tariff),
         list = Array.isArray(devices) ? devices : [];
-    const out = { ...ZERO, year: span.year, days: span.days, kind: span.kind, devices: [] };
-    if (!days) {
-        out.devices = list.map(() => ({ dailyKw: 0, dailyCost: 0, monthKw: 0, monthCost: 0, yearKw: 0, yearCost: 0, days: span.days, isExact: span.kind !== "standard" }));
-        return out;
-    }
-    const yc = getDayCountsForYear(span.year);
-    for (const d of list) {
-        const s = statsOf(deviceWeek(d, days), span, yc);
-        out.devices.push(s);
+    const out = { dayKw: 0, dayCost: 0, monthKw: 0, monthCost: 0, yearKw: 0, yearCost: 0 };
+    const stats = list.map((d) => {
+        const s = statsOf(days ? deviceWeek(d, days) : deviceWeek(null), calendar);
+        if (d && d.off === true) return s;
         out.dayKw += s.dailyKw;
         out.dayCost += s.dailyCost;
         out.monthKw += s.monthKw;
         out.monthCost += s.monthCost;
         out.yearKw += s.yearKw;
         out.yearCost += s.yearCost;
-    }
-    return out;
-}
-
-// Totals for the stored tariff and devices.
-export function calculateTotalCost(period = null) {
-    return computeTotals(TariffState.get(), DeviceState.getAll(), period);
+        return s;
+    });
+    const fees = days ? days.fees : 0;
+    return {
+        ...out,
+        year: calendar.year,
+        days: calendar.days,
+        kind: calendar.kind,
+        fees: { month: fees * monthsIn(calendar), year: fees * 12 },
+        devices: stats,
+    };
 }

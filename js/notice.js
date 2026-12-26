@@ -1,9 +1,3 @@
-// Messages shown at the top of the page: storage problems, data repaired on load or on import,
-// changes made in another tab. All text is set as text (never as HTML).
-//   notify(text, { kind: "warn" | "error" | "info", items: [...], footer: "...", id: "..." })
-// items: a list under the text; the first FIRST are shown, the rest fold under "Pokaż pozostałe".
-// id: a new notice replaces the one with the same id (e.g. the result of the last import).
-// The same message is not shown twice while it is on screen.
 const FIRST = 8;
 
 function list(items) {
@@ -22,13 +16,12 @@ export function notify(text, { kind = "warn", items = [], footer = "", id = "" }
     const box = document.getElementById("notices");
     if (!box) return;
     const key = [text, ...items, footer].join("\n");
-    if (Array.from(box.children).some((n) => n.dataset.key === key)) return;
-    if (id) Array.from(box.children).forEach((n) => n.dataset.id === id && n.remove());
+    Array.from(box.children).forEach((n) => (n.dataset.key === key || (id && n.dataset.id === id)) && n.remove());
     const el = document.createElement("div");
     el.className = `notice notice-${kind}`;
     el.dataset.key = key;
     if (id) el.dataset.id = id;
-    el.setAttribute("role", kind === "error" ? "alert" : "status");
+    if (kind === "error") el.setAttribute("role", "alert");
     const body = document.createElement("div");
     body.className = "notice-body";
     const p = document.createElement("p");

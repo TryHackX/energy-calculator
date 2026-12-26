@@ -2,11 +2,9 @@
 <html lang="pl">
     <head>
         <meta charset="UTF-8" />
-        <!-- Only this page's own files: no inline scripts or styles, nothing from other sites,
-             no plugins, no <base>, no form submissions. -->
         <meta
             http-equiv="Content-Security-Policy"
-            content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+            content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
         />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="dark" />
@@ -15,37 +13,41 @@
             content="Kalkulator kosztów energii elektrycznej: urządzenia z harmonogramem pracy, taryfy stałe i strefowe, okresy rozliczeniowe. Działa w całości w przeglądarce."
         />
         <title>Kalkulator zużycia energii</title>
+        <meta name="theme-color" content="#0f1115" />
         <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="img/icon-180.png" />
+        <link rel="manifest" href="manifest.webmanifest" />
         <link rel="stylesheet" href="css/style.css" />
     </head>
 
     <body>
+        <p id="boot-note" class="boot-note" role="status">
+            Kalkulator się wczytuje. Jeśli ten napis nie znika, odśwież stronę (Ctrl+F5) i sprawdź, czy przeglądarka
+            pozwala stronie na JavaScript.
+        </p>
         <div id="app">
-            <!-- Messages: storage problems, repaired data, changes from another tab -->
-            <div id="notices" class="notices non-printable"></div>
+            <div id="notices" class="notices non-printable" aria-live="polite"></div>
 
             <header class="app-header non-printable">
                 <div class="brand">
                     <h1 class="logo"><span aria-hidden="true">⚡</span> Kalkulator energii</h1>
-                    <small class="byline">by tryhackx.org</small>
+                    <small class="byline">by tryhackx.org <span id="app-version"></span></small>
                 </div>
                 <div class="header-right">
                     <div class="header-actions nav-menu">
                         <button type="button" id="edit-tariff-btn" class="btn btn-secondary btn-sm">
                             <span aria-hidden="true">⚙</span> Taryfa
                         </button>
-                        <button type="button" id="export-btn" class="btn btn-secondary btn-sm">Eksport JSON</button>
-                        <button type="button" id="import-btn-trigger" class="btn btn-secondary btn-sm">Import JSON</button>
+                        <button type="button" id="export-btn" class="btn btn-secondary btn-sm">Eksport</button>
+                        <button type="button" id="import-btn-trigger" class="btn btn-secondary btn-sm">Import</button>
                         <button type="button" id="print-btn" class="btn btn-secondary btn-sm">Drukuj / PDF</button>
                         <button type="button" id="reset-all-btn" class="btn btn-danger btn-sm">Przywróć domyślne</button>
                     </div>
-                    <!-- Quick save slots, drawn by js/slots.js -->
                     <div id="quick-slots" class="quick-slots" role="group" aria-label="Profile (szybki zapis)"></div>
                 </div>
                 <input type="file" id="import-file" accept=".json,application/json" class="hidden" aria-label="Plik JSON do importu" />
             </header>
 
-            <!-- Printout only: what the figures are based on -->
             <section id="print-info" class="print-only">
                 <p class="print-title">Kalkulator zużycia energii — zestawienie kosztów</p>
                 <dl class="print-meta">
@@ -58,11 +60,14 @@
 
             <main class="dashboard-grid">
                 <section class="card summary-card" aria-labelledby="summary-title">
-                    <h2 id="summary-title">Podsumowanie kosztów</h2>
+                    <div class="card-header">
+                        <h2 id="summary-title">Podsumowanie kosztów</h2>
+                        <button type="button" id="compare-btn" class="btn btn-secondary btn-sm non-printable">Porównaj taryfy</button>
+                    </div>
                     <p class="tariff-line non-printable">Taryfa: <span id="tariff-line"></span></p>
                     <div class="summary-stats">
                         <div class="stat-item">
-                            <div class="label">Dziennie</div>
+                            <div class="label">Średnio dziennie</div>
                             <div class="value-group">
                                 <span class="cost" id="daily-cost">–</span>
                                 <span class="kwh" id="daily-kwh">–</span>
@@ -88,6 +93,7 @@
                                 <span class="cost" id="monthly-cost">–</span>
                                 <span class="kwh" id="monthly-kwh">–</span>
                             </div>
+                            <div class="period-footnote with-fees hidden" id="monthly-fees"></div>
                             <div class="period-footnote hidden" id="period-avg"></div>
                         </div>
                         <div class="stat-item">
@@ -103,24 +109,46 @@
                                 <span class="cost" id="yearly-cost">–</span>
                                 <span class="kwh" id="yearly-kwh">–</span>
                             </div>
+                            <div class="period-footnote with-fees hidden" id="yearly-fees"></div>
                         </div>
                     </div>
+                    <p id="skipped-line" class="skipped-line hidden"></p>
                 </section>
 
-                <section class="card device-list-card" aria-labelledby="devices-title">
+                <section class="card" aria-labelledby="devices-title">
                     <div class="card-header">
-                        <h2 id="devices-title">Twoje urządzenia</h2>
-                        <button type="button" id="add-device-btn" class="btn btn-primary">
-                            <span aria-hidden="true">+</span> Dodaj urządzenie
-                        </button>
+                        <h2 id="devices-title">Twoje urządzenia<span id="device-count"></span></h2>
+                        <div class="list-tools non-printable">
+                            <span id="device-order-box" class="order-box hidden">
+                                <label for="device-order">Kolejność</label>
+                                <select id="device-order">
+                                    <option value="added">jak dodane</option>
+                                    <option value="cost">od najdroższych</option>
+                                    <option value="name">według nazwy</option>
+                                </select>
+                            </span>
+                            <button type="button" id="add-device-btn" class="btn btn-primary">
+                                <span aria-hidden="true">+</span> Dodaj urządzenie
+                            </button>
+                        </div>
                     </div>
-                    <!-- The list (or the empty state) is drawn by js/ui.js -->
                     <div id="device-list" class="device-list"></div>
                 </section>
             </main>
+
+            <footer class="app-footer non-printable">
+                <p>
+                    Urządzenia, taryfa i profile są zapisane tylko w tej przeglądarce. Znikną po wyczyszczeniu jej
+                    danych, a Safari (iPhone, iPad, Mac) usuwa je też po 7 dniach bez odwiedzin. Kopię, także ze
+                    wszystkimi profilami, zrobisz przyciskiem „Eksport”.
+                </p>
+                <p>
+                    Na telefonie dodaj kalkulator do ekranu głównego („Udostępnij” albo menu przeglądarki): otwiera się
+                    wtedy jak aplikacja i liczy bez internetu.
+                </p>
+            </footer>
         </div>
 
-        <!-- Dialogs (js/dialog.js): one at a time; the page behind is inert while one is open -->
         <div id="modal-container" class="modal-container hidden">
             <div class="modal-backdrop"></div>
 
@@ -135,31 +163,37 @@
             >
                 <div class="modal-header">
                     <h2 id="tariff-modal-title">Konfiguracja taryfy</h2>
-                    <p id="tariff-modal-desc">Wybierz typ taryfy i ustal stawki.</p>
+                    <p id="tariff-modal-desc">Wybierz rodzaj taryfy i wpisz ceny.</p>
                     <p id="tariff-first-run" class="first-run-note hidden">
-                        Na start obowiązuje taryfa stała 1,18 zł/kWh. Możesz ją zmienić teraz albo
-                        później przyciskiem „⚙ Taryfa”. Zamknięcie tego okna (także klawiszem Esc
-                        albo kliknięciem obok) zostawia taryfę domyślną.
+                        Na start obowiązuje taryfa stała <span data-default-price></span>/kWh. Możesz ją zmienić teraz albo
+                        później przyciskiem „⚙ Taryfa”. Zamknięcie tego okna zostawia taryfę domyślną.
                     </p>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
-                        <span class="group-label" id="tariff-type-label">Grupa taryfowa</span>
+                        <span class="group-label" id="tariff-type-label">Rodzaj taryfy</span>
                         <div class="tariff-selector" role="group" aria-labelledby="tariff-type-label">
                             <button type="button" class="tariff-opt active" data-type="fixed" aria-pressed="true">Stała</button>
                             <button type="button" class="tariff-opt" data-type="variable" aria-pressed="false">
-                                Zmienna (strefy)
+                                Strefy codziennie te same
                             </button>
                             <button type="button" class="tariff-opt" data-type="variableX" aria-pressed="false">
-                                ZmiennaX (zaawansowana)
+                                Strefy osobne na każdy dzień
                             </button>
                         </div>
                     </div>
-                    <!-- The form of the selected type, drawn by js/ui.js -->
                     <div id="tariff-config-area"></div>
+                    <div class="form-group">
+                        <label for="tariff-fees">Opłaty stałe na miesiąc (zł)</label>
+                        <input type="text" inputmode="decimal" id="tariff-fees" placeholder="np. 24,50" autocomplete="off" aria-describedby="tariff-fees-hint tariff-fees-error" />
+                        <p class="hint" id="tariff-fees-hint">Jedna suma z faktury: wszystko, co płacisz co miesiąc bez względu na zużycie. Możesz zostawić puste.</p>
+                        <p class="field-error hidden" id="tariff-fees-error"></p>
+                    </div>
+                    <div id="tariff-form-error" class="form-error hidden" role="alert"></div>
                     <div class="dialog-live sr-only" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
+                    <p class="discard-note" role="status"></p>
                     <button type="button" id="cancel-tariff-btn" class="btn btn-ghost">Anuluj</button>
                     <button type="button" id="save-tariff-btn" class="btn btn-primary">Zapisz</button>
                 </div>
@@ -173,8 +207,9 @@
                 aria-labelledby="device-modal-title"
                 data-submit="save-device-btn"
             >
-                <div class="modal-header">
+                <div class="modal-header modal-header-row">
                     <h2 id="device-modal-title">Dodaj urządzenie</h2>
+                    <button type="button" id="pick-device-btn" class="btn btn-sm btn-secondary">Wybierz z listy</button>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
@@ -189,29 +224,58 @@
                         />
                         <p class="field-error hidden" id="dev-name-error"></p>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
+                    <div class="form-group">
+                        <span class="group-label" id="dev-mode-label">Jak policzyć zużycie</span>
+                        <div class="tariff-selector" role="group" aria-labelledby="dev-mode-label" aria-describedby="dev-mode-hint">
+                            <button type="button" class="tariff-opt active" data-mode="power" aria-pressed="true">Moc i godziny</button>
+                            <button type="button" class="tariff-opt" data-mode="duty" aria-pressed="false">Pracuje z przerwami</button>
+                            <button type="button" class="tariff-opt" data-mode="label" aria-pressed="false">Z etykiety (kWh)</button>
+                        </div>
+                        <p class="hint" id="dev-mode-hint" aria-live="polite"></p>
+                    </div>
+                    <div class="form-row" id="device-usage">
+                        <div class="form-group" data-modes="power duty">
                             <label for="dev-power">Moc (W)</label>
                             <input
-                                type="number"
+                                type="text"
+                                inputmode="decimal"
                                 id="dev-power"
                                 placeholder="np. 150"
-                                min="0"
-                                max="1000000"
-                                step="any"
+                                autocomplete="off"
                                 aria-describedby="dev-power-error"
                             />
                             <p class="field-error hidden" id="dev-power-error"></p>
                         </div>
+                        <div class="form-group hidden" data-modes="duty">
+                            <label for="dev-duty">Czas pracy (%)</label>
+                            <input type="text" inputmode="decimal" id="dev-duty" placeholder="np. 30" autocomplete="off" aria-describedby="dev-duty-error" />
+                            <p class="field-error hidden" id="dev-duty-error"></p>
+                        </div>
+                        <div class="form-group hidden" data-modes="label">
+                            <label for="dev-energy">Zużycie (kWh)</label>
+                            <input type="text" inputmode="decimal" id="dev-energy" placeholder="np. 220" autocomplete="off" aria-describedby="dev-energy-error" />
+                            <p class="field-error hidden" id="dev-energy-error"></p>
+                        </div>
+                        <div class="form-group hidden" data-modes="label">
+                            <label for="dev-per">Liczone na</label>
+                            <select id="dev-per">
+                                <option value="year">rok</option>
+                                <option value="cycle">jeden cykl</option>
+                            </select>
+                        </div>
+                        <div class="form-group hidden" id="dev-cycles-box">
+                            <label for="dev-cycles">Cykli w tygodniu</label>
+                            <input type="text" inputmode="decimal" id="dev-cycles" placeholder="np. 4" autocomplete="off" aria-describedby="dev-cycles-error" />
+                            <p class="field-error hidden" id="dev-cycles-error"></p>
+                        </div>
                         <div class="form-group">
                             <label for="dev-qty">Ilość (szt.)</label>
                             <input
-                                type="number"
+                                type="text"
+                                inputmode="numeric"
                                 id="dev-qty"
                                 value="1"
-                                min="1"
-                                max="10000"
-                                step="1"
+                                autocomplete="off"
                                 aria-describedby="dev-qty-error"
                             />
                             <p class="field-error hidden" id="dev-qty-error"></p>
@@ -232,14 +296,89 @@
                         </div>
                         <div id="schedule-list" class="schedule-list"></div>
                         <p class="list-error field-error hidden" id="schedule-list-error"></p>
-                        <p class="hint" id="schedule-limit">Najwyżej 6 przedziałów godzin na urządzenie.</p>
+                        <p class="hint" id="schedule-limit">
+                            00:00–00:00 to cała doba. Przedział 22:00–06:00 kończy się następnego dnia. Najwyżej 6 przedziałów.
+                        </p>
                     </section>
                     <div id="device-form-error" class="form-error hidden" role="alert"></div>
                     <div class="dialog-live sr-only" aria-live="polite"></div>
                 </div>
                 <div class="modal-footer">
+                    <p class="discard-note" role="status"></p>
                     <button type="button" id="cancel-device-btn" class="btn btn-ghost">Anuluj</button>
                     <button type="button" id="save-device-btn" class="btn btn-primary">Zapisz urządzenie</button>
+                </div>
+            </div>
+
+            <div id="presets-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="presets-modal-title">
+                <div class="modal-header">
+                    <h2 id="presets-modal-title">Wybierz typowe urządzenie</h2>
+                </div>
+                <div class="modal-body">
+                    <p class="hint">Liczby są przybliżone. Prawdziwą moc znajdziesz na tabliczce urządzenia, a zużycie na etykiecie energetycznej.</p>
+                    <div id="preset-list"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="cancel-presets-btn" class="btn btn-ghost">Anuluj</button>
+                </div>
+            </div>
+
+            <div id="compare-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
+                <div class="modal-header">
+                    <h2 id="compare-modal-title">Porównanie taryf</h2>
+                </div>
+                <div class="modal-body">
+                    <p class="hint">Te same urządzenia i ten sam okres w każdej taryfie, razem z jej opłatami stałymi.</p>
+                    <p id="compare-empty" class="note hidden"></p>
+                    <ul id="compare-list" class="compare-list" role="list"></ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="compare-close-btn" class="btn btn-ghost">Zamknij</button>
+                </div>
+            </div>
+
+            <div id="export-modal" class="modal modal-narrow hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+                <div class="modal-header">
+                    <h2 id="export-modal-title">Eksport</h2>
+                </div>
+                <div class="modal-body">
+                    <ul class="choice-list" role="list">
+                        <li>
+                            <button type="button" id="export-current-btn" class="btn btn-primary full-width">Zapisz bieżące wyliczenie</button>
+                            <p class="hint">Urządzenia, taryfa i okres, które widać teraz.</p>
+                        </li>
+                        <li>
+                            <button type="button" id="export-all-btn" class="btn btn-secondary full-width">Zapisz wszystko razem z profilami</button>
+                            <p class="hint" id="export-all-note"></p>
+                        </li>
+                        <li>
+                            <button type="button" id="export-link-btn" class="btn btn-secondary full-width">Skopiuj link z wyliczeniem</button>
+                            <p class="hint">Kto otworzy link, zobaczy nazwy urządzeń, moc i ceny. Dane są w samym linku, serwer ich nie dostaje.</p>
+                            <div id="export-link-row" class="hidden">
+                                <label class="sr-only" for="export-link">Link z wyliczeniem</label>
+                                <input type="text" id="export-link" readonly />
+                            </div>
+                            <p id="export-done" class="helper-done" role="status"></p>
+                            <p id="export-error" class="field-error hidden" role="alert"></p>
+                        </li>
+                    </ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="export-close-btn" class="btn btn-ghost">Zamknij</button>
+                </div>
+            </div>
+
+            <div id="import-modal" class="modal modal-narrow hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+                <div class="modal-header">
+                    <h2 id="import-modal-title">Co wczytać z kopii?</h2>
+                </div>
+                <div class="modal-body">
+                    <ul id="import-choices" class="pick-list" role="list"></ul>
+                    <p id="import-error" class="field-error hidden" role="alert"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="import-cancel-btn" class="btn btn-ghost">Anuluj</button>
+                    <button type="button" id="import-confirm-btn" class="btn btn-primary">Wczytaj zaznaczone</button>
                 </div>
             </div>
 
@@ -257,9 +396,8 @@
                 <div class="modal-body" id="reset-modal-desc">
                     <p>Czy na pewno chcesz przywrócić ustawienia domyślne?</p>
                     <p class="note">
-                        Spowoduje to <strong>usunięcie wszystkich urządzeń</strong> bieżącego
-                        wyliczenia, taryfę domyślną (stała 1,18 zł/kWh) i standardowy okres 30 dni.
-                        Zapisane profile zostają.
+                        <strong>Usuniemy wszystkie urządzenia</strong> bieżącego wyliczenia i wrócimy do taryfy
+                        domyślnej (stała <span data-default-price></span>/kWh) oraz okresu 30 dni. Zapisane profile zostają.
                     </p>
                 </div>
                 <div class="modal-footer">
@@ -342,7 +480,6 @@
                 </div>
             </div>
 
-            <!-- Switching profiles while the current work is in no profile -->
             <div
                 id="slot-switch-modal"
                 class="modal modal-narrow hidden"
@@ -356,12 +493,12 @@
                 </div>
                 <div class="modal-body" id="slot-switch-desc">
                     <p>
-                        Bieżące wyliczenie nie jest zapisane w żadnym profilu. Przełączenie na
-                        <strong id="slot-switch-target" class="dialog-name-inline"></strong> zastąpi je.
+                        Bieżące wyliczenie nie jest zapisane w żadnym profilu.
+                        <span id="slot-switch-text" class="dialog-name-inline"></span>
                     </p>
                     <p id="slot-switch-full" class="note hidden">
                         Wszystkie sloty są zajęte — aby zachować bieżące wyliczenie, użyj najpierw
-                        „Eksport JSON”.
+                        „Eksport”.
                     </p>
                 </div>
                 <div class="modal-footer">
@@ -379,7 +516,6 @@
                     </button>
                 </div>
                 <div class="modal-body">
-                    <!-- Year and months, drawn by js/app.js -->
                     <div id="calendar-view" class="calendar-container"></div>
                     <fieldset class="custom-range-box" data-submit="apply-range-btn">
                         <legend class="range-label">Niestandardowy zakres</legend>
@@ -394,7 +530,7 @@
                                 <input type="date" id="range-to" min="2000-01-01" max="2100-12-31" aria-describedby="range-error" />
                             </label>
                         </div>
-                        <p id="range-error" class="field-error range-error hidden" role="alert"></p>
+                        <p id="range-error" class="field-error hidden" role="alert"></p>
                         <button type="button" id="apply-range-btn" class="btn btn-primary full-width">Zastosuj zakres</button>
                     </fieldset>
                     <div class="standard-box">

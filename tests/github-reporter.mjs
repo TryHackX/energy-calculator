@@ -1,20 +1,13 @@
-// Test reporter for GitHub Actions (.github/workflows/ci.yml). Every failing test becomes an
-// "::error" annotation, shown on the workflow run page and in pull requests, so a failure can be
-// read without opening the job log; the counts and the failures also go to the job summary.
-// Used next to the "spec" reporter:
-//   node --test --test-reporter=spec --test-reporter-destination=stdout \
-//               --test-reporter=./tests/github-reporter.mjs --test-reporter-destination=stdout tests/
 import { appendFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-// workflow command escaping (message / property values)
 const esc = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 const prop = (s) => esc(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
 
 export default async function* githubReporter(source) {
     const run = `Node ${process.version}, TZ=${process.env.TZ || "(not set)"}`;
     const failures = [];
-    const stderr = new Map(); // what a test file printed to stderr (e.g. why it could not be loaded)
+    const stderr = new Map();
     const key = (f) => (f ? resolve(f) : "");
     let passed = 0;
     for await (const { type, data } of source) {

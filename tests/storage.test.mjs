@@ -1,5 +1,3 @@
-// Storage guards (js/storage.js, js/state.js) with a localStorage stand-in that throws, is full or
-// holds junk: the calculator must keep working and say what happened.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { initStorage, onStorageProblem, isPersistent, readRaw, writeAll } from "../js/storage.js";
@@ -33,7 +31,6 @@ test("blocked storage (reading throws): the session runs in memory and it is rep
     assert.equal(TariffState.get(), null);
     TariffState.save({ type: "fixed", price: 0.9 });
     assert.deepEqual(TariffState.get(), { type: "fixed", price: 0.9 });
-    // window.localStorage itself throwing (site data blocked)
     const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw securityError(); } });
     try {
@@ -51,7 +48,7 @@ test("every write fails (old Safari private mode): first write switches to memor
     assert.equal(isPersistent(), true);
     assert.equal(TariffState.save(defaultTariff()), false, "not persisted");
     assert.deepEqual(problems, ["write-failed"]);
-    assert.equal(TariffState.get().price, 1.18, "but applied for this session");
+    assert.equal(TariffState.get().price, defaultTariff().price, "but applied for this session");
     DeviceState.save(DEV);
     assert.equal(DeviceState.getAll().length, 1);
     assert.deepEqual(problems, ["write-failed"], "reported once");
@@ -88,7 +85,8 @@ test("junk in every key: repaired once on load, originals kept, page data valid"
         "other-app": "keep",
     });
     initStorage(st);
-    const messages = repairStoredData();
+    const { messages, backedUp } = repairStoredData();
+    assert.equal(backedUp, true);
     assert.ok(messages.length >= 6, messages.join("\n"));
     assert.match(messages.join("\n"), /Zapisana taryfa była uszkodzona/);
     assert.match(messages.join("\n"), /przedział godzin 1: Uzupełnij godziny od–do/);
@@ -100,10 +98,10 @@ test("junk in every key: repaired once on load, originals kept, page data valid"
     assert.deepEqual(SlotState.getAll().map((s) => s && s.name), [null, "Profil 2", null]);
     assert.equal(SlotState.getActive(), null);
     assert.equal(st.getItem("kwh_active_slot"), null);
-    const backup = st.json("kwh_backup");
+    const [backup] = st.json("kwh_backup");
     assert.equal(backup.data.kwh_tariff, "{not json", "the original text is kept");
     assert.equal(st.getItem("other-app"), "keep");
-    assert.deepEqual(repairStoredData(), [], "nothing left to repair on the next load");
+    assert.deepEqual(repairStoredData(), { messages: [], backedUp: null }, "nothing left to repair on the next load");
 });
 
 test("data written by 1.0.0 / 1.0.1 loads unchanged and is not rewritten", () => {
@@ -112,11 +110,11 @@ test("data written by 1.0.0 / 1.0.1 loads unchanged and is not rewritten", () =>
         kwh_tariff: T,
         kwh_devices: [DEV],
         kwh_period: { year: 2026, month: 9 },
-        kwh_slots: [{ name: "Dom", savedAt: "2026-10-01T10:00:00.000Z", tariff: T, devices: [DEV] }, null, null], // no "period": older snapshot
+        kwh_slots: [{ name: "Dom", savedAt: "2026-10-01T10:00:00.000Z", tariff: T, devices: [DEV] }, null, null],
         kwh_active_slot: "0",
     });
     initStorage(st);
-    assert.deepEqual(repairStoredData(), []);
+    assert.deepEqual(repairStoredData(), { messages: [], backedUp: null });
     assert.equal(st.writes, 0);
     assert.deepEqual(SlotState.getAll()[0].devices, [DEV]);
     assert.equal("period" in SlotState.getAll()[0], false);
@@ -149,13 +147,13 @@ test("two tabs: a write is refused when the stored data changed since this tab d
     markSeen();
     assert.equal(isStale(), false);
     assert.equal(ensureFresh(), true);
-    st.setItem("kwh_active_slot", "1"); // the other tab switched profiles
+    st.setItem("kwh_active_slot", "1");
     assert.equal(isStale(), true);
     assert.equal(ensureFresh(), false);
     assert.equal(refreshed, 1);
-    markSeen(); // the tab redrew
+    markSeen();
     assert.equal(ensureFresh(), true);
-    DeviceState.save({ ...DEV, name: "Nowa" }); // own writes keep the tab fresh
+    DeviceState.save({ ...DEV, name: "Nowa" });
     assert.equal(isStale(), false);
 });
 
@@ -170,4 +168,46 @@ test("bad data written later (e.g. by a tab with an older version) is reported o
     DeviceState.getAll();
     assert.equal(seen.length, 1, seen.join("\n"));
     assert.match(seen[0], /Urządzenie 1 „Stara”: Moc musi być liczbą/);
+});
+
+const SLOT = { name: "Dom", savedAt: "2026-10-01T10:00:00.000Z", tariff: { type: "fixed", price: 1 }, devices: [DEV, { ...DEV, id: "2" }], period: null };
+
+test("damaged or missing working data never reaches a good active profile", () => {
+    const badPeriod = { kwh_tariff: SLOT.tariff, kwh_devices: SLOT.devices, kwh_period: "{x" };
+    for (const broken of [{ kwh_tariff: SLOT.tariff, kwh_devices: '[{"id":' }, { kwh_tariff: SLOT.tariff }, { kwh_devices: SLOT.devices }, badPeriod]) {
+        const st = new MemoryStorage({ ...broken, kwh_slots: [{ ...SLOT, period: { year: 2026, month: 1 } }, null, null], kwh_active_slot: "0" });
+        initStorage(st);
+        const { messages } = repairStoredData();
+        assert.equal(SlotState.getActive(), null, JSON.stringify(broken));
+        assert.equal(st.getItem("kwh_active_slot"), null);
+        assert.equal(SlotState.getAll()[0].devices.length, 2);
+        assert.deepEqual(SlotState.getAll()[0].period, { year: 2026, month: 1 });
+        assert.match(messages[0], /Profil „Dom” odłączono/);
+    }
+    const st = new MemoryStorage({ kwh_tariff: { type: "fixed", price: 2 }, kwh_devices: [DEV], kwh_slots: [SLOT, null, null], kwh_active_slot: "0" });
+    initStorage(st);
+    assert.deepEqual(repairStoredData().messages, [], "valid data that only differs from the profile stays attached");
+    assert.equal(SlotState.getActive(), 0);
+});
+
+test("copies of repaired data: the last three, and the truth when there is no room", () => {
+    const st = new MemoryStorage({ kwh_tariff: SLOT.tariff, kwh_backup: { savedAt: "2026-10-01T10:00:00.000Z", data: { kwh_devices: "old copy" } } });
+    for (const junk of ["{a", "{b", "{c"]) {
+        st.setItem("kwh_tariff", junk);
+        initStorage(st);
+        assert.equal(repairStoredData().backedUp, true);
+    }
+    assert.deepEqual(st.json("kwh_backup").map((b) => b.data.kwh_tariff), ["{c", "{b", "{a"]);
+    const full = new MemoryStorage({ kwh_tariff: SLOT.tariff, kwh_devices: [DEV, { ...DEV, id: "2", power: -5 }] });
+    full.quota = [...full.map].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    initStorage(full);
+    assert.equal(repairStoredData().backedUp, false);
+});
+
+test("repairs inside a profile are listed and copied", () => {
+    const st = new MemoryStorage({ kwh_tariff: SLOT.tariff, kwh_slots: [{ ...SLOT, name: "x".repeat(30), tariff: { ...SLOT.tariff, zones: 5 } }, null, null] });
+    initStorage(st);
+    const { messages, backedUp } = repairStoredData();
+    assert.equal(messages.length, 2, messages.join("\n"));
+    assert.equal(backedUp, true);
 });

@@ -1,31 +1,22 @@
-// One set of rules for the whole calculator. The device and tariff forms, the JSON import, the data
-// read back from localStorage and the engine's guards all use the checks below, so a value has the
-// same limits and the same format everywhere.
-//
-// How each place reacts to a broken rule:
-//   - forms: the value is refused with a message next to the field;
-//   - stored data (written by an older version or edited by hand) and imported files (an export
-//     of any version) are read the same way: what cannot be used is left out (a schedule row, a
-//     device; for stored data the tariff -> default tariff and the period -> standard 30 days,
-//     for a file the current tariff / devices / period stay), harmless oddities are repaired, and
-//     the page lists every change. A file is refused only when it is not a calculator export or
-//     nothing usable is left in it;
-//   - engine: anything that does not pass is not billed (never billed as midnight, never NaN).
 import { parseISODate, dayNumber } from "./calendar.js";
-import { formatMinutes } from "./format.js";
+import { formatMinutes, formatInteger, decimalText } from "./format.js";
 
 export const DAYS = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"];
 export const TARIFF_TYPES = ["fixed", "variable", "variableX"];
+export const DEVICE_MODES = ["power", "duty", "label"];
 
 export const LIMITS = Object.freeze({
-    priceMax: 1000, // zł/kWh, from 0
-    powerMax: 1000000, // W, from 0
-    qtyMax: 10000, // pieces, whole numbers from 1
-    nameMax: 120, // characters of a device name
-    slotNameMax: 24, // characters of a profile name
+    priceMax: 1000,
+    powerMax: 1000000,
+    qtyMax: 10000,
+    nameMax: 120,
+    slotNameMax: 24,
     devicesMax: 500,
-    schedulesMax: 6, // time windows per device
-    zonesMax: 8, // tariff zones (per day for ZmiennaX)
+    schedulesMax: 6,
+    zonesMax: 8,
+    feesMax: 100000,
+    energyMax: 1000000,
+    cyclesMax: 1000,
     yearMin: 2000,
     yearMax: 2100,
 });
@@ -39,7 +30,6 @@ const WORK_ZONES = [
 const WEEKEND_ZONES = [{ from: "00:00", to: "00:00", price: 1.05 }];
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-// Starting values of the tariff dialog.
 export const TARIFF_DEFAULTS = Object.freeze({
     price: 1.18,
     varZones: WORK_ZONES,
@@ -47,8 +37,6 @@ export const TARIFF_DEFAULTS = Object.freeze({
     varX_Weekend: WEEKEND_ZONES,
 });
 
-// The tariff of a first run and of "Przywróć domyślne": fixed 1.18 zł/kWh, plus the starting zones
-// of the other two types (so the dialog shows them when the type is switched).
 export function defaultTariff() {
     return {
         type: "fixed",
@@ -58,14 +46,14 @@ export function defaultTariff() {
     };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Messages. Kept lower-case without a full stop; sentence() turns them into a sentence and at()
-// puts the place in front ("Urządzenie 2 „Pompa”: Moc musi być …").
-// ---------------------------------------------------------------------------------------------
 export const MSG = Object.freeze({
     price: `cena musi być liczbą od 0 do ${LIMITS.priceMax} zł/kWh`,
-    power: "moc musi być liczbą od 0 do 1\xa0000\xa0000 W", // \xa0: no-break space
-    qty: "ilość musi być liczbą całkowitą od 1 do 10\xa0000",
+    power: `moc musi być liczbą od 0 do ${formatInteger(LIMITS.powerMax)} W`,
+    qty: `ilość musi być liczbą całkowitą od 1 do ${formatInteger(LIMITS.qtyMax)}`,
+    duty: "czas pracy musi być liczbą większą od 0 i najwyżej 100%",
+    energy: `zużycie musi być liczbą większą od 0 i najwyżej ${formatInteger(LIMITS.energyMax)} kWh`,
+    cycles: `liczba cykli musi być większa od 0 i najwyżej ${formatInteger(LIMITS.cyclesMax)} w tygodniu`,
+    fees: `opłaty stałe muszą być liczbą od 0 do ${formatInteger(LIMITS.feesMax)} zł`,
     nameEmpty: "podaj nazwę urządzenia",
     nameLong: `nazwa może mieć najwyżej ${LIMITS.nameMax} znaków`,
     timeEmpty: "uzupełnij godziny od–do",
@@ -95,7 +83,6 @@ export function sentence(msg) {
 }
 export const at = (where, msg) => (where ? `${where}: ${sentence(msg)}` : sentence(msg));
 
-// Error raised by the strict checks (forms, import). `day` names the ZmiennaX day it concerns.
 export class RuleError extends Error {
     constructor(message, extra = {}) {
         super(message);
@@ -105,12 +92,8 @@ export class RuleError extends Error {
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-// Own properties only: "__proto__" / "constructor" keys from a file never reach a value.
 const own = (o, k) => (isObject(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 
-// ---------------------------------------------------------------------------------------------
-// Text
-// ---------------------------------------------------------------------------------------------
 let segmenter = null;
 function graphemes(s) {
     if (segmenter === null)
@@ -118,7 +101,6 @@ function graphemes(s) {
     return segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s);
 }
 
-// Removes control characters and halves of surrogate pairs (left by a cut in another program).
 function dropBrokenChars(s) {
     let out = "";
     for (let i = 0; i < s.length; i++) {
@@ -135,18 +117,14 @@ function dropBrokenChars(s) {
     return out;
 }
 
-// Whitespace and invisible characters (zero-width spaces, bidi marks, BOM): a name made only of
-// these is blank.
 const INVISIBLE = /[\s\xad\u{34f}\u{61c}\u{180e}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{206f}\u{feff}]/gu;
 export const isBlank = (s) => s.replace(INVISIBLE, "") === "";
 
-// Cuts a text to `max` characters without splitting an emoji or a letter with its accents.
 export function cutText(s, max) {
     const g = graphemes(s);
     return g.length > max ? { text: g.slice(0, max).join(""), cut: true } : { text: s, cut: false };
 }
 
-// Short form of a name for messages.
 function short(s, max = 40) {
     const r = cutText(String(s), max);
     return r.cut ? r.text + "…" : r.text;
@@ -154,17 +132,13 @@ function short(s, max = 40) {
 
 function shown(v) {
     if (typeof v === "string") return `„${short(v, 20)}”`;
-    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    if (typeof v === "number" || typeof v === "boolean") return decimalText(v);
     return Array.isArray(v) ? "lista" : "obiekt";
 }
-// "… (jest 1500)": the value found in a file or in old data; nothing is added for a missing value.
 const withValue = (msg, v) => (v === undefined || v === null || v === "" ? msg : `${msg} (jest ${shown(v)})`);
 
-// A name for a device ("Lodówka") or a profile: trimmed, without control characters, not blank,
-// at most `max` characters. { value, cut } or { error }.
 export function checkName(value, max = LIMITS.nameMax) {
     if (typeof value !== "string") return { error: MSG.nameEmpty };
-    // a very long text is shortened before the character-by-character work
     const long = value.length > max * 16;
     const clean = dropBrokenChars(long ? value.slice(0, max * 16) : value).trim();
     if (isBlank(clean)) return { error: MSG.nameEmpty };
@@ -172,16 +146,14 @@ export function checkName(value, max = LIMITS.nameMax) {
     return { value: r.cut ? r.text.trimEnd() : r.text, cut: r.cut || long };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Numbers. Plain decimal notation only, with a dot or a Polish comma: "1,5" = 1.5. Exponents,
-// hex, "Infinity" or empty text are not numbers here (no silent 1e3 -> 1, "0x10" -> 16).
-// ---------------------------------------------------------------------------------------------
 const DECIMAL = /^-?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/;
+const GROUPED = /^-?\d{1,3}(?:[ \xa0\u202f]\d{3})+(?:[.,]\d+)?$/;
 
 export function parseDecimal(v) {
-    if (typeof v === "number") return Number.isFinite(v) ? v + 0 : NaN; // + 0 turns -0 into 0
+    if (typeof v === "number") return Number.isFinite(v) ? v + 0 : NaN;
     if (typeof v !== "string") return NaN;
-    const s = v.trim();
+    const t = v.trim(),
+        s = GROUPED.test(t) ? t.replace(/[ \xa0\u202f]/g, "") : t;
     return DECIMAL.test(s) ? Number(s.replace(",", ".")) + 0 : NaN;
 }
 
@@ -193,27 +165,36 @@ export const checkPrice = (v) => checkNumber(v, 0, LIMITS.priceMax, MSG.price);
 export const checkPower = (v) => checkNumber(v, 0, LIMITS.powerMax, MSG.power);
 export const checkQty = (v) => checkNumber(v, 1, LIMITS.qtyMax, MSG.qty, true);
 
-// ---------------------------------------------------------------------------------------------
-// Times and time windows. "HH:MM", 00:00–23:59. As an end time "00:00" means 24:00.
-// ---------------------------------------------------------------------------------------------
+const above0 = (r, msg) => (r.value > 0 ? r : { error: msg });
+export const checkDuty = (v) => above0(checkNumber(v, 0, 100, MSG.duty), MSG.duty);
+export const checkEnergy = (v) => above0(checkNumber(v, 0, LIMITS.energyMax, MSG.energy), MSG.energy);
+export const checkCycles = (v) => above0(checkNumber(v, 0, LIMITS.cyclesMax, MSG.cycles), MSG.cycles);
+export const checkFees = (v) => (String(v ?? "").trim() === "" ? { value: 0 } : checkNumber(v, 0, LIMITS.feesMax, MSG.fees));
+
+function checkLabel(raw) {
+    const kwh = checkEnergy(own(raw, "kwh")),
+        per = own(raw, "per");
+    if (kwh.error) return { error: kwh.error };
+    if (per === "year") return { value: { kwh: kwh.value, per } };
+    if (per !== "cycle") return { error: "nieznany rodzaj zużycia z etykiety" };
+    const cycles = checkCycles(own(raw, "cycles"));
+    return cycles.error ? { error: cycles.error } : { value: { kwh: kwh.value, per, cycles: cycles.value } };
+}
+
+export const labelWeekKwh = (label) => (label.per === "cycle" ? label.kwh * label.cycles : (label.kwh * 7) / 365);
+
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-// Minutes since midnight, or null (empty, half-typed or malformed time).
 export function parseTime(v) {
     const m = typeof v === "string" ? TIME.exec(v) : null;
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-const timeMsg = (from, to) =>
+export const timeMsg = (from, to) =>
     (typeof from === "string" && from !== "" && parseTime(from) === null) || (typeof to === "string" && to !== "" && parseTime(to) === null)
         ? MSG.timeBad
         : MSG.timeEmpty;
 
-// The part of the day a window covers, as [start, end) minute pairs on that same day:
-//   from < to  -> one part; from > to (crosses midnight) -> [from, 24:00) + [00:00, to);
-//   00:00–00:00 -> the whole day; any other equal pair -> [] (0 h).
-// The same geometry is used for tariff zones and for device schedules: a schedule crossing
-// midnight is billed on the day it starts, with that day's zones (README, "Model obliczeń").
 export function windowParts(from, to) {
     const a = parseTime(from),
         b0 = parseTime(to);
@@ -227,11 +208,6 @@ export function windowParts(from, to) {
     return [];
 }
 
-// ---------------------------------------------------------------------------------------------
-// Days of the week
-// ---------------------------------------------------------------------------------------------
-
-// Known day names in week order without repeats; `changed` = something was dropped. null if not a list.
 export function cleanDays(list) {
     if (!Array.isArray(list)) return null;
     const given = new Set();
@@ -240,10 +216,14 @@ export function cleanDays(list) {
     return { days, changed: list.length !== days.length };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Tariff zones: one list must cover the whole day exactly once, with a price for every zone.
-// rows: [{ from, to, price }] with raw values (strings from the form or values from a file).
-// ---------------------------------------------------------------------------------------------
+const weekMinutes = (schedule) =>
+    schedule.reduce((sum, s) => sum + s.days.length * windowParts(s.from, s.to).reduce((m, [a, b]) => m + b - a, 0), 0);
+
+function averagePower(label, schedule) {
+    const watts = (labelWeekKwh(label) * 60000) / weekMinutes(schedule);
+    return Math.min(LIMITS.powerMax, Math.round(watts * 100) / 100);
+}
+
 const span = ([x, y]) => `${formatMinutes(x)}–${formatMinutes(y)}`;
 
 export function zoneProblems(rows) {
@@ -293,12 +273,6 @@ export function zoneProblems(rows) {
     };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Device schedules. rows: [{ from, to, days }]. A window needs valid times, a length above 0 h
-// and at least one day; two windows of one device must not overlap on a shared day.
-// conflicts: one entry per pair of overlapping windows, { a, b (row indexes, a < b), day, from, to }
-// with the first shared day and time, so the form can tell each row which other row it hits.
-// ---------------------------------------------------------------------------------------------
 export function scheduleProblems(rows) {
     const flags = rows.map(() => ({ time: false, zero: false, days: false, conflict: false }));
     const messages = [];
@@ -321,7 +295,7 @@ export function scheduleProblems(rows) {
             add(MSG.zero);
             return;
         }
-        for (const d of days) for (const [x, y] of w) perDay[DAYS.indexOf(d)].push({ x, y, i });
+        for (const d of days) w.forEach(([x, y], n) => perDay[(DAYS.indexOf(d) + n) % 7].push({ x, y, i }));
     });
     let first = null;
     const conflicts = [];
@@ -344,44 +318,44 @@ export function scheduleProblems(rows) {
     return { flags, messages, conflicts };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Device form: name, power, quantity and the schedule rows as typed.
-// Returns { device | null, fields: { name, power, qty } (messages), schedule: scheduleProblems }.
-// ---------------------------------------------------------------------------------------------
-export function checkDeviceForm({ name, power, qty, schedule }) {
+export function checkDeviceForm({ name, qty, schedule, mode = "power", power, duty, energy, per, cycles }) {
     const n = checkName(name),
-        p = checkPower(power),
-        q = checkQty(qty);
+        q = checkQty(qty),
+        unused = { value: null },
+        p = mode === "label" ? unused : checkPower(power),
+        u = mode === "duty" ? checkDuty(duty) : unused,
+        e = mode === "label" ? checkEnergy(energy) : unused,
+        c = mode === "label" && per === "cycle" ? checkCycles(cycles) : unused;
+    const message = (r) => (r.error ? sentence(r.error) : null);
     const fields = {
         name: n.error ? sentence(n.error) : n.cut ? sentence(MSG.nameLong) : null,
-        power: p.error ? sentence(p.error) : null,
-        qty: q.error ? sentence(q.error) : null,
+        power: message(p),
+        qty: message(q),
+        duty: message(u),
+        energy: message(e),
+        cycles: message(c),
     };
     const rows = Array.isArray(schedule) ? schedule : [];
     const sched = scheduleProblems(rows);
     if (!rows.length) sched.messages.push(MSG.noSchedule);
     if (rows.length > LIMITS.schedulesMax) sched.messages.push(MSG.schedulesMax);
     sched.messages = sched.messages.map(sentence);
-    const ok = !fields.name && !fields.power && !fields.qty && !sched.messages.length;
-    return {
-        fields,
-        schedule: sched,
-        device: ok
-            ? {
-                  name: n.value,
-                  power: p.value,
-                  qty: q.value,
-                  schedule: rows.map((s) => ({ from: s.from, to: s.to, days: cleanDays(s.days).days })),
-              }
-            : null,
+    if (Object.values(fields).some(Boolean) || sched.messages.length) return { fields, schedule: sched, device: null };
+    const device = {
+        name: n.value,
+        power: p.value,
+        qty: q.value,
+        schedule: rows.map((s) => ({ from: s.from, to: s.to, days: cleanDays(s.days).days })),
     };
+    if (mode === "duty" && u.value < 100) device.duty = u.value;
+    if (mode === "label") {
+        device.label = per === "cycle" ? { kwh: e.value, per, cycles: c.value } : { kwh: e.value, per: "year" };
+        device.power = averagePower(device.label, device.schedule);
+    }
+    return { fields, schedule: sched, device };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Tariff. The active type must be valid. A tariff can also keep the values of the other two types
-// (what the dialog shows after switching the type); those are kept only when they are valid.
-// ---------------------------------------------------------------------------------------------
-export const TARIFF_LABELS = Object.freeze({ fixed: "Taryfa stała", variable: "Taryfa Zmienna", variableX: "Taryfa ZmiennaX" });
+const TARIFF_LABELS = Object.freeze({ fixed: "Taryfa stała", variable: "Taryfa ze strefami", variableX: "Taryfa ze strefami na dni" });
 const dayLabel = (d) => `${TARIFF_LABELS.variableX}, dzień ${d.toUpperCase()}`;
 
 function zonesError(list, where) {
@@ -393,7 +367,6 @@ function zonesError(list, where) {
     if (!r.messages.length) return { zones: r.zones };
     const i = r.flags.findIndex((f) => f.time || f.zero || f.price);
     const msg = r.messages[0];
-    // name the zone when the problem is in one zone
     if (i >= 0 && (msg === MSG.price || msg === MSG.timeBad || msg === MSG.timeEmpty || msg === MSG.zero)) {
         const z = list[i];
         const v = msg === MSG.price ? own(z, "price") : parseTime(own(z, "from")) === null ? own(z, "from") : own(z, "to");
@@ -402,8 +375,6 @@ function zonesError(list, where) {
     return { message: at(where, msg) };
 }
 
-// Checks one block of a tariff: "fixed" -> { price }, "variable" -> { zones }, "variableX" -> { days }.
-// Returns { block } or { message, day }.
 export function checkTariffBlock(type, src) {
     if (type === "fixed") {
         const p = checkPrice(own(src, "price"));
@@ -427,12 +398,8 @@ export function checkTariffBlock(type, src) {
     return { message: sentence(MSG.typeUnknown) };
 }
 
-// Keys of each type's block, in the order a tariff is written.
 const BLOCK_KEY = { fixed: "price", variable: "zones", variableX: "days" };
 
-// policy "strict": throws RuleError if the active type is invalid (forms, import);
-// policy "lenient": returns { tariff: null, problem } instead (stored data).
-// Values of the inactive types that are present but invalid are dropped and noted.
 export function normalizeTariff(raw, { policy = "strict" } = {}) {
     const notes = [];
     const fail = (message, extra) => {
@@ -454,21 +421,18 @@ export function normalizeTariff(raw, { policy = "strict" } = {}) {
             else notes.push(`Pominięto nieprawidłowe ustawienia nieaktywnego typu taryfy — ${r.message}`);
         }
     }
-    // canonical key order: type, price, zones, days
     const ordered = { type };
     for (const key of ["price", "zones", "days"]) if (tariff[key] !== undefined) ordered[key] = tariff[key];
+    const fees = checkFees(own(raw, "fees"));
+    if (fees.error && policy === "strict") return fail(sentence(fees.error));
+    if (fees.error) notes.push(`${sentence(withValue(fees.error, own(raw, "fees")))} Pominięto je.`);
+    else if (fees.value > 0) ordered.fees = fees.value;
+    if (own(raw, "holidays") === true) ordered.holidays = true;
     return { tariff: ordered, notes, problem: null };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Devices
-// ---------------------------------------------------------------------------------------------
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
-// policy "strict" (saving from the form): any broken value refuses the device (RuleError);
-// policy "lenient" (stored data, imported files): the broken row / device is left out and
-// reported in `problems`; repairs are listed in `notes`.
-// newId(i) gives an id for device i when its own is missing, malformed or repeated.
 export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i + 1}` } = {}) {
     const notes = [],
         problems = [];
@@ -519,7 +483,6 @@ export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i
                 const bad = parseTime(own(s, "from")) === null ? own(s, "from") : own(s, "to");
                 return fail(at(rw, withValue(timeMsg(own(s, "from"), own(s, "to")), bad)) + (strict ? "" : " Usunięto go."));
             }
-            // never billed anyway: 0 h or no days -> the form refuses it, a file is refused, old data loses the row
             if (!w.length) return strict ? fail(at(rw, MSG.zero)) : void notes.push(at(rw, `${MSG.zero} — usunięto go`));
             if (!days.days.length)
                 return strict ? fail(at(rw, MSG.noDays)) : void notes.push(at(rw, "brak dni tygodnia — usunięto go"));
@@ -527,16 +490,27 @@ export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i
             schedule.push({ from: own(s, "from"), to: own(s, "to"), days: days.days });
         });
         if (daysChanged) notes.push(at(where, "usunięto nieznane lub powtórzone nazwy dni tygodnia"));
-        // a device saved from the form must not overlap itself; read data keeps overlaps (counted once)
         if (strict) {
             const sp = scheduleProblems(schedule);
             if (sp.messages.length) fail(at(where, sp.messages[0]));
         }
+        const device = { id: null, name: n.value, power: p.value, qty: q.value, schedule };
+        const extra = (msg, kept) => (strict ? fail(at(where, msg)) : void notes.push(`${at(where, msg)} ${kept}`));
+        const duty = own(raw, "duty"),
+            label = own(raw, "label");
+        if (label !== undefined) {
+            const r = checkLabel(label);
+            if (r.error) extra(r.error, "Liczy się sama moc.");
+            else device.label = r.value;
+        } else if (duty !== undefined) {
+            const r = checkDuty(duty);
+            if (r.error) extra(withValue(r.error, duty), "Przyjęto 100%.");
+            else if (r.value < 100) device.duty = r.value;
+        }
+        if (own(raw, "off") === true) device.off = true;
         rawIds.push(own(raw, "id"));
-        devices.push({ id: null, name: n.value, power: p.value, qty: q.value, schedule });
+        devices.push(device);
     });
-    // ids: the first device keeps a valid id; a missing, malformed or repeated one gets a new id
-    // (two devices with one id would be edited and deleted together)
     const valid = rawIds.map((v) => (typeof v === "string" || typeof v === "number") && ID.test(String(v)));
     const taken = new Set(rawIds.filter((v, i) => valid[i]).map(String));
     const used = new Set();
@@ -554,11 +528,7 @@ export function normalizeDevices(list, { policy = "strict", newId = (i) => `d${i
     return { devices, notes, problems };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Period: null (standard 30 days), { year, month: 0..11 } or { type: "range", from, to } with
-// real dates "YYYY-MM-DD" in LIMITS.yearMin..yearMax, from <= to.
-// ---------------------------------------------------------------------------------------------
-export const yearInRange = (y) => Number.isInteger(y) && y >= LIMITS.yearMin && y <= LIMITS.yearMax;
+const yearInRange = (y) => Number.isInteger(y) && y >= LIMITS.yearMin && y <= LIMITS.yearMax;
 
 export function normalizePeriod(raw) {
     if (raw === null || raw === undefined) return { period: null };
@@ -575,7 +545,6 @@ export function normalizePeriod(raw) {
     return { period: { year, month } };
 }
 
-// The custom range as typed (or stored): { period } with the dates in order, or { error, fields }.
 export function checkRange(from, to) {
     const fields = { from: !from, to: !to };
     if (!from || !to) return { error: MSG.rangeEmpty, fields };
@@ -587,10 +556,6 @@ export function checkRange(from, to) {
     return { period: { type: "range", from: swap ? to : from, to: swap ? from : to } };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Quick-save profiles (3 slots): null or { name, savedAt, tariff, devices[, period] }.
-// Snapshots from versions before the period was saved have no "period" key; that is kept.
-// ---------------------------------------------------------------------------------------------
 export const SLOT_COUNT = 3;
 
 export function normalizeSlots(raw) {
@@ -616,6 +581,8 @@ export function normalizeSlots(raw) {
         const name = n.error ? `Profil ${idx + 1}` : n.value;
         const where = `Profil ${idx + 1} „${name}”`;
         const savedAt = own(e, "savedAt");
+        if (n.error) notes.push(`${where} — brakującą nazwę zastąpiono domyślną.`);
+        else if (n.cut) notes.push(`${where} — nazwę skrócono do ${LIMITS.slotNameMax} znaków.`);
         const slot = {
             name,
             savedAt: typeof savedAt === "string" && !Number.isNaN(Date.parse(savedAt)) ? savedAt : null,
@@ -627,6 +594,7 @@ export function normalizeSlots(raw) {
             const r = normalizeTariff(t, { policy: "lenient" });
             slot.tariff = r.tariff;
             if (r.problem) problems.push(`${where}: ${r.problem} Profil użyje bieżącej taryfy.`);
+            notes.push(...r.notes.map((m) => `${where} — ${m}`));
         }
         const d = own(e, "devices");
         if (d !== null && d !== undefined) {
@@ -646,22 +614,20 @@ export function normalizeSlots(raw) {
     return { slots, problems, notes };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Import of an exported file { tariff?, devices?, period? } of any version (1.0.0, 1.0.1, 1.1.0).
-// It is read exactly like stored data (the "lenient" checks above): what cannot be used is left
-// out and listed in `problems`, harmless repairs are listed in `notes`. A part that is missing or
-// unusable is absent from the result, so the current tariff / devices / period stay.
-// Throws RuleError only when the file is not a calculator export at all, or when neither a
-// tariff nor any device is left (`problems` of the error says why).
-// ---------------------------------------------------------------------------------------------
 export function normalizeImport(data, { stamp = Date.now() } = {}) {
     if (!isObject(data)) throw new RuleError(sentence(MSG.noConfig));
     const rawTariff = own(data, "tariff"),
         rawDevices = own(data, "devices");
     const hasTariff = rawTariff !== undefined && rawTariff !== null,
         hasDevices = rawDevices !== undefined && rawDevices !== null;
-    if (!hasTariff && !hasDevices) throw new RuleError(sentence(MSG.noConfig));
+    const slots = Array.isArray(own(data, "slots")) ? normalizeSlots(data.slots) : null;
+    if (!hasTariff && !hasDevices && !(slots && slots.slots.some(Boolean))) throw new RuleError(sentence(MSG.noConfig));
     const out = { problems: [], notes: [], hasPeriod: false };
+    if (slots) {
+        out.slots = slots.slots;
+        out.problems.push(...slots.problems);
+        out.notes.push(...slots.notes);
+    }
     if (hasTariff) {
         const r = normalizeTariff(rawTariff, { policy: "lenient" });
         out.notes.push(...r.notes);
@@ -672,7 +638,6 @@ export function normalizeImport(data, { stamp = Date.now() } = {}) {
         const r = normalizeDevices(rawDevices, { policy: "lenient", newId: (i) => `${stamp}${i}` });
         out.problems.push(...r.problems);
         out.notes.push(...r.notes);
-        // an empty list in the file is an empty list; a list of only broken devices changes nothing
         if (Array.isArray(rawDevices) && (r.devices.length || !rawDevices.length)) out.devices = r.devices;
         else if (Array.isArray(rawDevices))
             out.problems.push("Żadne urządzenie z pliku nie nadawało się do wczytania (bieżące zostają).");
@@ -685,7 +650,7 @@ export function normalizeImport(data, { stamp = Date.now() } = {}) {
             out.period = r.period;
         }
     }
-    if (!out.tariff && !out.devices)
+    if (!out.tariff && !out.devices && !(out.slots && out.slots.some(Boolean)))
         throw new RuleError(sentence(MSG.nothingUsable), { problems: [...out.problems, ...out.notes] });
     return out;
 }

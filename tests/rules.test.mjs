@@ -1,5 +1,3 @@
-// The shared rules (js/rules.js): every limit, the number and time formats, zone coverage,
-// schedule conflicts, names, periods and the device form.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -29,7 +27,7 @@ const ok = (r) => r.error === undefined;
 test("limits are the documented ones", () => {
     assert.deepEqual(
         { ...LIMITS },
-        { priceMax: 1000, powerMax: 1000000, qtyMax: 10000, nameMax: 120, slotNameMax: 24, devicesMax: 500, schedulesMax: 6, zonesMax: 8, yearMin: 2000, yearMax: 2100 },
+        { priceMax: 1000, powerMax: 1000000, qtyMax: 10000, nameMax: 120, slotNameMax: 24, devicesMax: 500, schedulesMax: 6, zonesMax: 8, feesMax: 100000, energyMax: 1000000, cyclesMax: 1000, yearMin: 2000, yearMax: 2100 },
     );
 });
 
@@ -48,7 +46,10 @@ test("numbers: plain decimals with a dot or a comma, nothing else", () => {
         [Infinity, NaN],
         ["", NaN],
         ["5.", NaN],
-        ["1 000", NaN],
+        ["1 000", 1000],
+        ["1\xa0000\xa0000,5", 1000000.5],
+        ["1 00", NaN],
+        ["12 34", NaN],
         ["１２", NaN],
         [null, NaN],
         [true, NaN],
@@ -76,7 +77,7 @@ test("names: trimmed, not blank, cut by whole characters", () => {
     const long = checkName("x".repeat(130));
     assert.equal(long.value.length, 120);
     assert.equal(long.cut, true);
-    const family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"; // one emoji, five code points
+    const family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     const r = checkName("a".repeat(23) + family + "b", 24);
     assert.equal(r.value, "a".repeat(23) + family, "the emoji is kept whole");
     assert.equal(checkName("a".repeat(24) + family, 24).value, "a".repeat(24), "or dropped whole");
@@ -88,7 +89,7 @@ test("times: HH:MM 00:00–23:59 only; an empty or half-typed time is no time", 
     assert.equal(parseTime("23:59"), 1439);
     for (const v of ["", "24:00", "7:30", "07:60", "07:30:00", "07:30 ", 730, null]) assert.equal(parseTime(v), null, String(v));
     assert.deepEqual(windowParts("08:00", "16:00"), [[480, 960]]);
-    assert.deepEqual(windowParts("22:00", "06:00"), [[1320, 1440], [0, 360]], "crosses midnight: both parts on the start day");
+    assert.deepEqual(windowParts("22:00", "06:00"), [[1320, 1440], [0, 360]], "crosses midnight: two parts");
     assert.deepEqual(windowParts("00:00", "00:00"), [[0, 1440]], "whole day");
     assert.deepEqual(windowParts("23:59", "00:00"), [[1439, 1440]], "00:00 as the end is 24:00");
     assert.deepEqual(windowParts("10:00", "10:00"), [], "0 h");
@@ -125,20 +126,20 @@ test("schedules: valid times, length above 0 h, days, no overlap on a shared day
     assert.deepEqual(sp([{ from: "08:00", to: "12:00", days: ["pon"] }, { from: "12:00", to: "14:00", days: ["pon"] }]), []);
     assert.deepEqual(sp([{ from: "08:00", to: "12:00", days: ["pon"] }, { from: "10:00", to: "14:00", days: ["wt"] }]), [], "other day");
     assert.deepEqual(sp([{ from: "08:00", to: "12:00", days: ["pon", "wt"] }, { from: "10:00", to: "14:00", days: ["wt"] }]), ["konflikt godzin: wt 10:00–12:00"]);
-    // the start-day model: 22:00–06:00 on Monday covers Monday 00:00–06:00 and 22:00–24:00
-    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: ["pon"] }, { from: "03:00", to: "04:00", days: ["pon"] }]), ["konflikt godzin: pon 03:00–04:00"]);
-    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: ["pon"] }, { from: "05:00", to: "07:00", days: ["wt"] }]), []);
+    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: ["pon"] }, { from: "03:00", to: "04:00", days: ["pon"] }]), []);
+    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: ["pon"] }, { from: "05:00", to: "07:00", days: ["wt"] }]), ["konflikt godzin: wt 05:00–06:00"]);
+    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: ["nd"] }, { from: "05:00", to: "07:00", days: ["pon"] }]), ["konflikt godzin: pon 05:00–06:00"], "Sunday night ends on Monday");
+    assert.deepEqual(sp([{ from: "22:00", to: "06:00", days: DAYS }, { from: "06:00", to: "22:00", days: DAYS }]), []);
     assert.deepEqual(sp([{ from: "08:00", to: "", days: ["pon"] }]), ["uzupełnij godziny od–do"]);
     assert.deepEqual(sp([{ from: "10:00", to: "10:00", days: ["pon"] }]), ["godziny od–do nie mogą być identyczne (zakres 0 h)"]);
     assert.deepEqual(sp([{ from: "00:00", to: "00:00", days: [] }]), ["zaznacz dni tygodnia w każdym przedziale godzin"]);
     const r = scheduleProblems([{ from: "08:00", to: "12:00", days: ["pon"] }, { from: "11:00", to: "13:00", days: ["pon"] }, { from: "20:00", to: "21:00", days: ["pon"] }]);
     assert.deepEqual(r.flags.map((f) => f.conflict), [true, true, false]);
-    // which windows hit which (each pair once, with its first shared day and time)
     assert.deepEqual(r.conflicts, [{ a: 0, b: 1, day: "pon", from: "11:00", to: "12:00" }]);
     const three = scheduleProblems([
         { from: "08:00", to: "12:00", days: ["pon", "wt"] },
         { from: "10:00", to: "14:00", days: ["wt", "śr"] },
-        { from: "22:00", to: "09:00", days: ["wt"] },
+        { from: "22:00", to: "09:00", days: ["pon"] },
     ]).conflicts;
     assert.deepEqual(three, [
         { a: 0, b: 1, day: "wt", from: "10:00", to: "12:00" },
@@ -184,13 +185,13 @@ test("tariff: the active type must be valid; other types' values are kept only w
     assert.deepEqual(normalizeTariff({ type: "fixed", price: "1,20" }).tariff, { type: "fixed", price: 1.2 });
     assert.deepEqual(normalizeTariff(defaultTariff()).tariff, defaultTariff(), "the default tariff is valid, all three blocks");
     assert.throws(() => normalizeTariff({ type: "fixed", price: 1500 }), (e) => e instanceof RuleError && /Taryfa stała: Cena musi być liczbą od 0 do 1000 zł\/kWh \(jest 1500\)/.test(e.message));
-    assert.throws(() => normalizeTariff({ type: "variable", zones: [{ from: "00:00", to: "00:00", price: -1 }] }), /Taryfa Zmienna, strefa 1: Cena/);
+    assert.throws(() => normalizeTariff({ type: "variable", zones: [{ from: "00:00", to: "00:00", price: -1 }] }), /Taryfa ze strefami, strefa 1: Cena/);
     assert.throws(() => normalizeTariff({ type: "G11" }), /Nieznany typ taryfy/);
     assert.throws(() => normalizeTariff({ type: "variableX", days: { pon: [{ from: "00:00", to: "00:00", price: 1 }] } }), (e) => e.day === "wt" && /dzień WT/.test(e.message));
     const r = normalizeTariff({ type: "fixed", price: 1, zones: [{ from: "x", to: "00:00", price: 1 }], days: null });
     assert.deepEqual(r.tariff, { type: "fixed", price: 1 });
     assert.equal(r.notes.length, 2, "the broken inactive blocks are named in notes");
-    assert.match(r.notes[0], /Taryfa Zmienna, strefa 1/);
+    assert.match(r.notes[0], /Taryfa ze strefami, strefa 1/);
     assert.equal(normalizeTariff({ type: "variable" }, { policy: "lenient" }).tariff, null);
     assert.deepEqual(checkTariffBlock("fixed", { price: "0.95" }), { block: { price: 0.95 } });
 });

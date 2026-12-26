@@ -1,5 +1,3 @@
-// Calendar arithmetic (js/calendar.js) against Date in UTC: day numbers, weekdays, leap years,
-// month lengths, weekday counts and the strict ISO date parser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -17,12 +15,11 @@ import {
 
 const utcDay = (y, m, d) => {
     const t = new Date(0);
-    t.setUTCFullYear(y, m - 1, d); // proleptic, no 0..99 -> 19xx mapping
+    t.setUTCFullYear(y, m - 1, d);
     return Math.round(t.getTime() / 86400000);
 };
 
 test(`runs in time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`, () => {
-    // the calendar never uses local time; this only names the time zone in the report
     assert.equal(dayNumber(2026, 3, 29) - dayNumber(2026, 3, 28), 1);
 });
 
@@ -65,7 +62,6 @@ test("weekday counts equal a day-by-day count", () => {
         assert.deepEqual(weekdayCounts(first, count), loop);
     }
     assert.deepEqual(weekdayCounts(0, 0), [0, 0, 0, 0, 0, 0, 0]);
-    // October 2026: Thursday 1st .. Saturday 31st -> five Thu, Fri, Sat
     assert.deepEqual(weekdayCounts(dayNumber(2026, 10, 1), 31), [4, 4, 4, 5, 5, 5, 4]);
 });
 

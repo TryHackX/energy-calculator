@@ -1,6 +1,3 @@
-// Cost engine (js/calculator.js) against hand-calculated scenarios and an independent minute-grid
-// reference (tests/helpers.mjs). The engine uses calendar arithmetic only, so every result must be
-// the same in any time zone; CI runs this file with TZ=UTC and TZ=Europe/Warsaw.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computeTotals, calculateDeviceStats } from "../js/calculator.js";
@@ -10,7 +7,6 @@ const THIS_YEAR = new Date().getFullYear();
 const daysInYear = (y) => ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365);
 const KEYS = ["dayKw", "dayCost", "monthKw", "monthCost", "yearKw", "yearCost"];
 
-// engine == reference, and == the hand-calculated values when given
 function expectTotals(devices, tariff, period, hand = null, label = "") {
     const got = computeTotals(tariff, devices, period);
     const ref = refTotals(devices, tariff, period, THIS_YEAR);
@@ -43,7 +39,6 @@ test("custom ranges: inclusive end, across a year end, a whole leap year", () =>
     expectTotals(D24, fixed(1), { type: "range", from: "2026-12-25", to: "2027-01-05" }, { monthKw: 288, yearKw: 8760, days: 12, year: 2026 });
     expectTotals(D24, fixed(1), { type: "range", from: "2028-01-01", to: "2028-12-31" }, { monthKw: 8784, days: 366 });
     expectTotals(D24, fixed(1), { type: "range", from: "2000-01-01", to: "2100-12-31" }, { monthKw: 24 * 36890, days: 36890 });
-    // a reversed stored range is put in order, not counted as -8 days
     const rev = computeTotals(fixed(1), D24, { type: "range", from: "2026-02-10", to: "2026-02-01" });
     assert.deepEqual([rev.monthKw, rev.days, rev.dayKw], [240, 10, 24]);
 });
@@ -57,7 +52,6 @@ test("DST weeks and days: whole calendar days in any time zone", () => {
     expectTotals(sunday, fixed(1), { type: "range", from: "2026-03-29", to: "2026-04-04" }, { monthKw: 24 });
     expectTotals(sunday, fixed(1), { type: "range", from: "2026-10-25", to: "2026-10-31" }, { monthKw: 24 });
     assert.equal(calculateDeviceStats(D24[0], fixed(1), { type: "range", from: "2026-03-01", to: "2026-10-31" }).days, 245);
-    // every DST change 2018–2030 in Europe: last Sunday of March and of October
     for (let y = 2018; y <= 2030; y++)
         for (const m of [3, 10]) {
             const last = new Date(Date.UTC(y, m, 0));
@@ -92,11 +86,21 @@ test("weekdays", () => {
     expectTotals(tue, fixed(1), { year: 2026, month: 1 }, { monthKw: 4 });
 });
 
-test("ZmiennaX: each day's own zones; a night window is billed with its start day's zones", () => {
+test("ZmiennaX: each day's own zones; the part of a night window after midnight belongs to the next day", () => {
     const week = variableX((d) => [zone("00:00", "00:00", d === "sob" || d === "nd" ? 0.5 : 1.0)]);
     expectTotals(D24, week, null, { dayCost: (5 * 24 + 2 * 12) / 7 });
     const fridayNight = [dev(1000, 1, [sch("22:00", "06:00", ["pt"])])];
-    expectTotals(fridayNight, week, null, { dayKw: 8 / 7, dayCost: 8 / 7 }, "8 h at Friday's 1.00 (start-day model, README)");
+    expectTotals(fridayNight, week, null, { dayKw: 8 / 7, dayCost: 5 / 7 }, "2 h at Friday's 1.00, 6 h at Saturday's 0.50");
+    const sundayNight = [dev(1000, 1, [sch("22:00", "06:00", ["nd"])])];
+    expectTotals(sundayNight, week, null, { dayCost: 7 / 7 }, "2 h at Sunday's 0.50, 6 h at Monday's 1.00");
+});
+
+test("a night window at the edges of a period: only the hours inside it count", () => {
+    const saturdays = [dev(1000, 1, [sch("22:00", "06:00", ["sob"])])];
+    expectTotals(saturdays, fixed(1), { year: 2026, month: 9 }, { monthKw: 34 }, "October 2026 ends on a Saturday: 4 × 8 h + 2 h");
+    expectTotals(saturdays, fixed(1), { year: 2026, month: 10 }, { monthKw: 38 }, "November 2026 starts with the 6 h of that night");
+    expectTotals(saturdays, fixed(1), { type: "range", from: "2026-10-31", to: "2026-11-01" }, { monthKw: 8 });
+    expectTotals([dev(1000, 1, [sch("22:00", "06:00")])], fixed(1), { year: 2026, month: 9 }, { monthKw: 248 }, "every day: unchanged");
 });
 
 test("overlapping windows of one device are counted once", () => {
@@ -123,9 +127,7 @@ test("what the rules refuse is not billed: no midnight for an empty time, no NaN
         assert.deepEqual(pick(computeTotals(fixed(1), devices, null)), zero, JSON.stringify(devices));
     for (const tariff of [null, { type: "G11" }, fixed(-1), fixed("abc"), variable([zone("00:00", "12:00", 1)]), { type: "variableX", days: { pon: [zone("00:00", "00:00", 1)] } }])
         assert.deepEqual(pick(computeTotals(tariff, D24, null)), zero, JSON.stringify(tariff));
-    // numeric strings as written by old versions still compute
     expectTotals([dev("100", "2", [sch("00:00", "00:00")])], fixed("1.5"), null, { dayKw: 4.8, dayCost: 7.2 });
-    // an invalid period is the standard 30 days
     for (const p of [{ year: 50, month: 1 }, { year: 2026, month: 99 }, { type: "range", from: "2026-13-45", to: "2027-02-28" }, { type: "range", from: "2026-01-01", to: "20260-01-01" }])
         assert.equal(computeTotals(fixed(1), D24, p).kind, "standard", JSON.stringify(p));
 });
@@ -185,7 +187,7 @@ test("a refresh takes the same short time for any range length", () => {
     const devices = Array.from({ length: 500 }, (_, i) =>
         dev(100 + i, 1, [sch("06:00", "08:00", ["pon", "wt", "śr", "czw", "pt"]), sch("17:00", "23:00"), sch("22:00", "02:00", ["sob"])], { id: "p" + i }),
     );
-    computeTotals(tariff, devices, null); // warm-up
+    computeTotals(tariff, devices, null);
     const t0 = performance.now();
     const r = computeTotals(tariff, devices, { type: "range", from: "2000-01-01", to: "2100-12-31" });
     const ms = performance.now() - t0;
