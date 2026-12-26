@@ -1,24 +1,22 @@
-# ⚡ Kalkulator Zużycia Energii
+# ⚡ Energy Calculator
 
 [![CI](https://github.com/TryHackX/energy-calculator/actions/workflows/ci.yml/badge.svg)](https://github.com/TryHackX/energy-calculator/actions/workflows/ci.yml)
 
-Prosty, szybki kalkulator kosztów energii elektrycznej działający w całości w przeglądarce.
-Bez backendu, bez kont, bez wysyłania danych — wszystko trzymane lokalnie w `localStorage`.
-Strona nie pobiera niczego z zewnątrz (także czcionek: używa Inter, jeśli jest zainstalowany
-w systemie, a w przeciwnym razie czcionki systemowej).
+A quick calculator of what your electrical devices cost. It works entirely in the browser: no server part, no accounts,
+nothing is sent anywhere, and everything stays in `localStorage`. The page loads nothing from other sites.
 
-> Energy consumption cost calculator (Polish UI). Pure HTML/CSS/JS, no build step, no backend.
+The page itself is in Polish and counts in złoty, with Polish tariffs (G11, G12, G12w).
 
-![Kalkulator z listą urządzeń](https://raw.githubusercontent.com/TryHackX/energy-calculator/HEAD/docs/kalkulator.webp)
+![The calculator with a list of devices](https://raw.githubusercontent.com/TryHackX/energy-calculator/HEAD/docs/calculator.webp)
 
-## Wesprzyj projekt
+## Support the project
 
-Kalkulator jest darmowy i otwarty (licencja MIT), powstaje w wolnym czasie. Jeśli Ci się przydaje, możesz go wesprzeć
-dowolną kwotą. Dziękuję!
+The calculator is free and open source under the MIT license, written and maintained in spare time. If it is useful to
+you, please consider a donation. Any amount helps. Thank you!
 
 <table>
   <thead>
-    <tr><th>Waluta</th><th>Sieć</th></tr>
+    <tr><th>Currency</th><th>Network</th></tr>
   </thead>
   <tbody>
     <tr><td><b>Monero</b> (XMR)</td><td>Monero</td></tr>
@@ -30,271 +28,195 @@ dowolną kwotą. Dziękuję!
   </tbody>
 </table>
 
-Każdą walutę wysyłaj tylko siecią podaną obok, inaczej przelew może nie dotrzeć. Te same adresy są na stronie
-[tracker.tryhackx.org](https://tracker.tryhackx.org/), więc przed wysłaniem możesz je porównać.
+Send each coin only over the network named beside it; a transfer made over a different network may never arrive. The same
+addresses are on the home page of [tracker.tryhackx.org](https://tracker.tryhackx.org/), so each one can be checked
+against a second source before you send.
 
-## Funkcje
+## What it does
 
-- **Urządzenia z harmonogramem pracy** — ilość sztuk i do 6 przedziałów godzin z wyborem dni tygodnia.
-  Zużycie podaje się na jeden z trzech sposobów:
-  - **moc i godziny** — pełna moc przez cały podany czas,
-  - **pracuje z przerwami** — moc i procent czasu (lodówka, bojler, grzejnik),
-  - **z etykiety** — kWh na rok albo na jeden cykl i liczba cykli w tygodniu (pralka, zmywarka).
-- **Lista typowych urządzeń** do wyboru, z przybliżonymi wartościami do poprawienia.
-- **Lista urządzeń** pokazuje udział każdego w rachunku i układa się według kosztu albo nazwy. Urządzenie można skopiować
-  albo na chwilę pominąć w sumie, żeby zobaczyć, ile kosztuje.
-- **Trzy rodzaje taryf:**
-  - **Stała** — jedna cena za kWh,
-  - **Strefy codziennie te same** — strefy godzinowe wspólne dla całego tygodnia,
-  - **Strefy osobne na każdy dzień** — osobne strefy dla każdego dnia tygodnia, z edycją zbiorczą
-    (zakładka „Wszystkie dni”: „Zapisz” sam kopiuje jej strefy do zaznaczonych dni).
-  - Przełączanie rodzaju w oknie taryfy nie kasuje wartości pozostałych rodzajów: wpisane lub
-    wcześniej zapisane strefy i cena wracają po powrocie do danego rodzaju.
-- **Pomoc przy taryfie:** cena policzona z kwoty i zużycia z rachunku, gotowe godziny G12 i G12w, opłaty stałe na miesiąc,
-  święta liczone jak niedziela.
-- **Porównanie taryf** — te same urządzenia według każdej taryfy wpisanej w oknie „Taryfa” i zapisanej w profilach.
-- **Podsumowanie kosztów** — dziennie / miesięcznie / rocznie (kWh i zł), w polskim zapisie liczb
-  (przecinek dziesiętny, grupowanie cyfr: „12 345,50 zł”), z opisem używanej taryfy.
-- **Wybór okresu rozliczeniowego** (daty od 2000-01-01 do 2100-12-31):
-  - standardowe 30 dni,
-  - konkretny miesiąc kalendarzowy (dokładna liczba dni i układ dni tygodnia),
-  - **niestandardowy zakres dat** (np. 1 lipca – 15 września) — z wyliczoną liczbą dni,
-    przybliżeniem w miesiącach/latach oraz **średnim kosztem miesiąca 30-dniowego**.
-  - Wybrany okres jest zapamiętywany między sesjami, a każdy profil quick save
-    trzyma własny okres.
-- **Quick save — 3 sloty profili** pod menu górnym. Każdy slot zapisuje pełną konfigurację
-  (taryfa + urządzenia + wybrany okres). Kliknięcie przełącza profil
-  bez eksportu/importu JSON:
-  - klik w pusty slot → zapisuje bieżące wyliczenie,
-  - klik w zapisany slot → przełącza na ten profil; aktywny profil jest automatycznie
-    dopisywany na bieżąco, a jeśli bieżące wyliczenie nie jest zapisane w żadnym profilu
-    (np. po imporcie, „Przywróć domyślne” albo usunięciu aktywnego profilu), kalkulator
-    najpierw pyta: zapisać je w wolnym slocie, przełączyć bez zapisu czy anulować,
-  - przycisk `✎` obok zapisanego slotu (albo dwuklik na slocie) → zmiana nazwy profilu
-    (do 24 znaków), `✕` obok slotu → usunięcie profilu (po potwierdzeniu),
-  - „Zapisano:” w podpowiedzi slotu to czas ostatniej zmiany profilu.
-- **Eksport / import** — plik z bieżącym wyliczeniem albo ze wszystkim razem z profilami, a także link, który otwiera
-  kalkulator z tym samym wyliczeniem.
-- **Aplikacja na telefonie** — po dodaniu do ekranu głównego otwiera się bez paska adresu i liczy bez internetu.
-- **Wydruk / PDF** — osobny arkusz stylów do druku: nagłówek z datą wydruku, profilem, okresem
-  i taryfą (wszystkie strefy i ceny), urządzenia w układzie jak na komputerze, nigdy dzielone
-  między strony.
-- **Walidacja** — kolizje godzin, luki w pokryciu doby, brakujące lub błędne ceny, puste godziny;
-  komunikat pojawia się przy polu, wierszu albo liście, której dotyczy (po opuszczeniu pola lub
-  przy próbie zapisu) i znika od razu po poprawieniu.
+- **Devices with their hours**: how many, and up to six periods with the days of the week. The use of energy is given in
+  one of three ways:
+  - **power and hours**: full power all the time,
+  - **works with breaks**: power and a percentage of time (a fridge, a boiler, a heater),
+  - **from the label**: kWh a year or for one cycle, and the number of cycles a week (a washing machine, a dishwasher).
+- **A list of typical devices** with approximate values to correct.
+- **The list of devices** shows the share of each one in the bill and can be sorted by cost or name. A device can be copied,
+  or left out for a moment to see how much it costs.
+- **Three kinds of tariff**:
+  - **one price** for a kWh,
+  - **zones that are the same every day**,
+  - **zones for each day of the week**, also edited for many days at once.
 
-## Dostępność
+  Changing the kind does not erase the values of the other two.
+- **Help with the tariff**: the price counted from the amount and the use on a bill, ready hours of G12 and G12w, fixed
+  monthly charges, and public holidays counted as Sundays.
+- **Comparison of tariffs**: the same devices with every tariff typed in the window or saved in a profile.
+- **The sum** for a day, a month and a year, in kWh and in złoty.
+- **The period**: the standard 30 days, a month of the calendar, or any range of dates from 2000 to 2100, with its number
+  of days and the average cost of 30 days.
+- **Three profiles** under the menu. A click on an empty one saves the present calculation, a click on a saved one switches
+  to it, and later changes are saved in it by themselves. The calculator asks before it replaces something that is not saved
+  in any profile.
+- **Export and import**: a file with the present calculation or with everything and all profiles, and a link that opens the
+  calculator with the same calculation.
+- **An app on the phone**: added to the home screen, it opens without the address bar and works without the internet.
+- **Print and PDF** with their own layout: the tariff with all zones, and no device cut between two pages.
+- **Checking what you type**: overlapping hours, gaps in the day, missing prices. The message stands by the field it is about
+  and disappears when the value is right.
 
-- **Obsługa z klawiatury:** Tab / Shift+Tab przechodzą przez wszystkie elementy (dni tygodnia,
-  miesiące, sloty profili, zakładki dni w taryfie ze strefami na dni — te ostatnie strzałkami, Home i End),
-  spacja zaznacza dzień, Enter uruchamia element z fokusem, a w polu tekstowym zatwierdza
-  formularz tego pola (np. „Zapisz”, „Zastosuj zakres”). Enter nigdy nie potwierdza usunięcia
-  ani przywrócenia ustawień „z daleka” — w oknach potwierdzenia fokus startuje na „Anuluj”.
-- **Okna dialogowe:** fokus wchodzi do okna i w nim zostaje, Esc albo kliknięcie obok anulują
-  (nigdy nie zatwierdzają). Okno taryfy i okno urządzenia z niezapisanymi zmianami nie zamyka się
-  od kliknięcia obok, Esc zamyka je dopiero za drugim razem, a przy odświeżaniu i zamykaniu karty
-  przeglądarka pyta o potwierdzenie (na iPhonie tego nie potrafi). Po zamknięciu fokus wraca na
-  przycisk, który okno otworzył. Strona pod oknem jest nieaktywna i się nie przewija.
-- **Czytniki ekranu:** pola mają etykiety, przyciski z ikonami nazwy, okna rolę i tytuł,
-  zaznaczenia są odczytywane, nowe komunikaty walidacji są czytane na głos.
-- **Wygląd:** kontrast tekstu i krawędzi pól zgodny z WCAG AA, zaznaczenia widoczne w trybie
-  wysokiego kontrastu Windows, bez animacji przy ustawieniu „ogranicz ruch”, układ bez
-  przewijania w bok od 320 px szerokości (powiększenie 400 %), okna przewijane w całości na
-  niskich ekranach (telefon poziomo, powiększenie 200 %), na ekranach dotykowych elementy co
-  najmniej 44 × 44 px.
+## Accessibility
 
-## Zasady i limity
+- **Keyboard**: every element can be reached with Tab, the days of a tariff with the arrows, Home and End. Enter works on the
+  element in focus and never confirms a deletion from a distance: windows that ask start on "Cancel".
+- **Windows**: the focus stays inside, Esc and a click beside them cancel and never confirm. A window with unsaved changes
+  does not close from a click beside it, and Esc closes it the second time. Afterwards the focus returns to the button that
+  opened the window.
+- **Screen readers**: fields have labels, buttons with icons have names, and new messages are read out.
+- **Look**: contrast as in WCAG AA, the high contrast mode of Windows, no animations when the system asks for less motion, no
+  scrolling sideways from 320 px up, and touch targets of at least 44 × 44 px.
 
-Jeden zestaw zasad (`js/rules.js`) sprawdza formularze, import pliku, dane odczytywane z
-przeglądarki i dane wejściowe silnika obliczeń — limity są wszędzie te same:
+## Rules and limits
 
-| wartość | dozwolone |
+One set of rules (`js/rules.js`) checks the forms, imported files, data read from the browser and the input of the
+calculation, so the limits are the same everywhere:
+
+| Value | Allowed |
 |---|---|
-| cena (taryfa stała i każda strefa) | 0–1000 zł/kWh |
-| moc urządzenia | 0–1 000 000 W |
-| czas pracy | powyżej 0 do 100% |
-| zużycie z etykiety | powyżej 0 do 1 000 000 kWh, powyżej 0 do 1000 cykli w tygodniu |
-| opłaty stałe | 0–100 000 zł na miesiąc |
-| ilość sztuk | liczba całkowita 1–10 000 |
-| nazwa urządzenia / profilu | 1–120 / 1–24 znaków (emoji nie jest dzielone) |
-| przedziały godzin urządzenia | 1–6; każdy z co najmniej jednym dniem, dłuższy niż 0 h, bez nakładania się z innym przedziałem tego urządzenia w tym samym dniu |
-| strefy taryfy (na dzień, gdy każdy dzień ma osobne) | 1–8; razem pokrywają całą dobę dokładnie raz, każda z ceną, żadna o długości 0 h |
-| urządzenia | do 500 |
-| daty okresu | 2000-01-01 – 2100-12-31 (prawdziwe daty, np. 2026-02-30 jest odrzucane) |
+| price (one price and every zone) | 0–1000 zł/kWh |
+| power of a device | 0–1,000,000 W |
+| time of work | above 0 up to 100% |
+| use from the label | above 0 up to 1,000,000 kWh, above 0 up to 1000 cycles a week |
+| fixed charges | 0–100,000 zł a month |
+| number of devices of one kind | a whole number, 1–10,000 |
+| name of a device / a profile | 1–120 / 1–24 characters (an emoji is never cut) |
+| periods of a device | 1–6, each with a day, longer than 0 h, not overlapping another one of the same device |
+| zones of a tariff (for a day, when every day has its own) | 1–8, together the whole day exactly once, each with a price |
+| devices | up to 500 |
+| dates | 2000-01-01 – 2100-12-31, only ones that exist |
 
-Godziny w zapisie `GG:MM`; puste lub niedokończone pole godziny jest błędem (nigdy nie jest
-liczone jako północ). Liczby w zwykłym zapisie dziesiętnym z kropką lub przecinkiem („1,5”),
-także ze spacjami między tysiącami („1 500”); zapis wykładniczy („1e3”), szesnastkowy („0x10”)
-itp. jest odrzucany z komunikatem.
+Hours are written as `HH:MM`. An empty or unfinished hour is an error and never midnight. Numbers may have a point or a
+comma and spaces between thousands. Forms such as `1e3` and `0x10` are refused with a message.
 
-Formularz nie zapisze wartości, która łamie zasadę. Dane odczytywane z przeglądarki i pliki
-importu są czytane w ten sam sposób: część, której nie da się użyć, jest pomijana, drobne
-usterki są poprawiane, a strona wymienia każdą zmianę (zob. „Dane w przeglądarce” i „Import”).
+A form does not save a value that breaks a rule. Data from the browser and from files are read in the same way: a part that
+cannot be used is left out, small faults are corrected, and the page lists every change.
 
-## Dane w przeglądarce
+## Data in the browser
 
-- Dane są tylko w tej przeglądarce. Znikają po wyczyszczeniu jej danych, a Safari usuwa je też po
-  7 dniach bez odwiedzin. Kopię, także ze wszystkimi profilami, robi się przez „Eksport”.
-- Kalkulator używa tylko kluczy `kwh_*` w `localStorage`. „Przywróć domyślne” usuwa wyłącznie
-  bieżące dane (taryfę, urządzenia, okres, wskazanie aktywnego profilu) — zapisane profile
-  zostają, a dane innych stron z tej samej domeny (np. GitHub Pages) nie są ruszane.
-- Przy starcie zapisane dane są sprawdzane tymi samymi zasadami. Dane z wcześniejszej wersji
-  albo uszkodzone są poprawiane: element, którego nie da się policzyć, jest pomijany
-  (przedział godzin, urządzenie; taryfa → taryfa domyślna, okres → standardowe 30 dni),
-  a strona pokazuje komunikat z listą zmian. Kopie pierwotnych wartości z trzech ostatnich napraw
-  zostają pod kluczem `kwh_backup`. Aktywny profil, który różni się od naprawionych danych, jest
-  odłączany, żeby naprawa go nie nadpisała. Kliknięcie profilu wczytuje go z powrotem.
-- Jeśli pamięć przeglądarki jest zablokowana albo pełna, kalkulator działa dalej w pamięci karty
-  i mówi o tym komunikatem (zmiany znikną po zamknięciu karty — można je zachować eksportem).
-- Dwie otwarte karty: karta odświeża widok, gdy druga zmieni dane (a otwarte okno z nieaktualnymi
-  danymi zamyka); zmiana wprowadzona w karcie z nieaktualnym widokiem nie jest zapisywana — widok
-  jest odświeżany i trzeba ją powtórzyć. Dzięki temu dane jednego profilu nie trafiają do innego.
+- The data are only in this browser. They disappear when its data are cleared, and Safari removes them after 7 days without a
+  visit. Use the export to make a copy.
+- The calculator uses only keys that start with `kwh_`. "Przywróć domyślne" (restore defaults) removes the present tariff,
+  devices and period. Saved profiles stay, and so do the data of other pages at the same address.
+- Damaged or old data are repaired at the start, with a message that lists the changes. The original values of the last three
+  repairs stay under `kwh_backup`.
+- When the storage of the browser is blocked or full, the calculator works on in the memory of the tab and says so.
+- Two open tabs: a tab refreshes when the other one changes the data, and a change made in an outdated view is not saved, so
+  the data of one profile never get into another.
 
 ## Import
 
-- **Każdy eksport kalkulatora się wczytuje** — z każdej wersji, od 1.0.0. Plik jest czytany
-  dokładnie tak jak dane zapisane w przeglądarce (te same zasady i ten sam kod): to, czego nie
-  da się użyć, jest pomijane — przedział godzin (pusta lub niedokończona godzina, 0 h, brak dni),
-  urządzenie (np. moc lub ilość spoza zakresu, ułamek sztuk, tekst czy znaczniki HTML zamiast
-  liczby), taryfa (np. cena spoza zakresu, luka w strefach) albo okres (data spoza 2000–2100) —
-  a drobne poprawki są wprowadzane automatycznie (nazwa dłuższa niż 120 znaków, nieznane lub
-  powtórzone nazwy dni, nieprawidłowe wartości nieaktywnego typu taryfy, ponad 6 przedziałów
-  albo ponad 500 urządzeń). Nakładające się przedziały zostają i liczą się raz.
-- Po imporcie komunikat u góry strony wymienia każdą zmianę, z nazwą urządzenia lub strefy
-  i dozwolonym zakresem (tak samo jak przy danych poprawianych przy starcie). Bez komunikatu
-  są tylko obcinane spacje wokół nazwy i nowy identyfikator dla urządzenia z powtórzonym albo
-  nieprawidłowym (inaczej edycja jednego urządzenia zmieniałaby drugie).
-- Pominięta część pliku zostawia bieżącą: taryfa z pliku z ceną spoza zakresu nie zmienia
-  bieżącej taryfy, a lista z samymi błędnymi urządzeniami nie usuwa bieżących. Plik tylko z taryfą
-  albo tylko z urządzeniami zmienia tylko tę część; plik bez okresu (eksport z wersji 1.0.x)
-  zostawia bieżący okres.
-- Odrzucany — bez żadnej zmiany — jest tylko plik, który nie jest eksportem kalkulatora (np. inny
-  plik JSON), albo taki, w którym nie zostało nic poprawnego; komunikat podaje powody.
-- **Kopia z profilami** pyta, co wczytać: bieżące wyliczenie i każdy profil osobno. Od razu zaznaczone są tylko te miejsca,
-  które nic nie zastąpią. Starsza wersja kalkulatora weźmie z takiego pliku samo bieżące wyliczenie.
-- **Link z wyliczeniem** ma dane w części adresu po znaku `#`, której przeglądarka nie wysyła do serwera. Czytany jest tymi
-  samymi zasadami co plik. Przy bardzo długiej liście urządzeń zamiast linku trzeba użyć pliku.
-- Import nie nadpisuje zapisanego profilu bez pytania (po imporcie żaden profil nie jest aktywny). Jeśli bieżące
-  wyliczenie nie jest zapisane w żadnym profilu, kalkulator najpierw pyta: zapisać je w wolnym
-  slocie, wczytać plik bez zapisu czy anulować.
+- **Every export of the calculator can be read**, from every version since 1.0.0. What cannot be used is left out, small
+  faults are corrected, and a message lists every change with the name of the device or zone and the allowed range.
+- A part that was left out leaves the present one: a tariff with a wrong price does not change yours, and a file with only a
+  tariff changes only the tariff.
+- Refused without any change is only a file that is not an export of the calculator, or one with nothing correct in it.
+- **A copy with profiles** asks what to read: the present calculation and every profile separately. Only places that replace
+  nothing are ticked at the start.
+- **A link with a calculation** keeps the data after the `#` in the address, a part that the browser never sends to a server.
+- An import never replaces a saved profile without asking.
 
-## Model obliczeń — uwagi
+## How it counts
 
-- Każde urządzenie ma wyliczone zużycie (kWh) i koszt dla każdego dnia tygodnia. Wynik okresu to
-  suma tych wartości razy liczba poszczególnych dni tygodnia w okresie — liczba dni i dni
-  tygodnia pochodzą z arytmetyki kalendarza (bez strefy czasowej przeglądarki), więc odświeżenie
-  trwa tyle samo dla 30 dni co dla 100 lat.
-- „Miesięcznie (30 dni)” to umowny miesiąc standardowy: 30 × średnia dzienna z tygodnia.
-  Wybór konkretnego miesiąca lub zakresu dat liczy dokładnie, z rzeczywistą liczbą każdego dnia
-  tygodnia. Przy zakresie dat „śr. miesięcznie (30 dni)” to 30 × średnia dzienna zakresu
-  (np. dla stycznia: okres 31 dni, a średnia na 30 dni).
-- „Rocznie (rok)” to rok kalendarzowy podany w nawiasie: bieżący (dla 30 dni), rok wybranego
-  miesiąca albo rok, w którym zaczyna się zakres dat (zakres 2026-12-25 – 2027-01-05 → 2026).
-- Harmonogramy mogą przechodzić przez północ: Pt 22:00–06:00 to dwie godziny w piątek i sześć w sobotę, każda po cenach
-  swojego dnia. Tak samo działa kontrola kolizji i granice okresu: liczą się tylko godziny, które do okresu należą.
-- Strefa taryfy opisuje godziny jednego dnia: strefa 22:00–06:00 w PON to poniedziałek 00:00–06:00 i 22:00–24:00.
-- Godzina końcowa 00:00 oznacza 24:00, a 00:00–00:00 to cała doba.
-- Zużycie z etykiety rozkłada się równo na podane godziny, więc strefy cenowe działają tak samo jak przy mocy. Dla starszych
-  wersji kalkulatora w danych zostaje średnia moc wyliczona z etykiety.
-- Opłaty stałe liczą się raz na miesiąc, dwanaście razy na rok, a w zakresie dat według części każdego miesiąca.
-- Święta liczą się jak zwykły dzień tygodnia, na który wypadają. W taryfie z osobnymi strefami na każdy dzień można włączyć
-  ceny niedzielne w święta. Urządzenia pracują wtedy dalej według swojego dnia. Przy umownych 30 dniach nie ma dat, więc nie ma
-  też świąt.
-- Przedziały jednego urządzenia nakładające się w tym samym dniu (formularz na to nie pozwala,
-  ale mogą przyjść z pliku albo z danych starszej wersji) liczą się raz: urządzenie albo pracuje,
-  albo nie.
-- Każda doba ma 24 godziny — zmiana czasu nie jest modelowana: w dniu zmiany na czas letni
-  liczona jest godzina, której nie ma, a w dniu zmiany na zimowy powtórzona godzina liczy się raz
-  (urządzenie pracujące całą dobę: marzec 2026 — 744 kWh zamiast 743, październik — 744 zamiast
-  745). Liczba dni i dni tygodnia są zawsze dokładne, w każdej strefie czasowej.
-- Kwoty i kWh są pokazywane w zaokrągleniu do 0,01 (połówki w górę: 0,115 → 0,12), ale sumowane
-  bez zaokrągleń — suma zaokrąglonych wartości urządzeń może różnić się od zaokrąglonej sumy
-  o grosz.
+- Every device has its use and cost for each day of the week. The result of a period is the sum of these values times the
+  number of such days in it, taken from the calendar and not from the time zone of the browser.
+- "Miesięcznie (30 dni)" is a conventional month: 30 × the daily average of a week. A month of the calendar and a range of
+  dates are counted exactly.
+- "Rocznie (rok)" is the calendar year given in brackets: the present one, the year of the chosen month, or the year in which
+  the range starts.
+- A period may go past midnight: Friday 22:00–06:00 is two hours of Friday and six of Saturday, each at the prices of its own
+  day. The edges of a period work in the same way.
+- A zone of a tariff describes the hours of one day: 22:00–06:00 on Monday is Monday 00:00–06:00 and 22:00–24:00.
+- The end 00:00 means 24:00, and 00:00–00:00 is the whole day.
+- The use from a label is spread evenly over the given hours, so zones work as they do with power.
+- Fixed charges are counted once a month, twelve times a year, and by the part of each month in a range of dates.
+- A holiday counts as the day of the week it falls on. In a tariff with zones for each day, Sunday prices can be switched on
+  for holidays.
+- Every day has 24 hours; the change of time is not modelled.
+- Amounts are shown rounded to 0.01 and summed without rounding, so the sum of the rounded values of devices may differ from
+  the rounded sum by a grosz.
 
-## Uruchomienie
+## Running it
 
-Aplikacja jest w pełni statyczna. Ze względu na moduły ES (`type="module"`) wymaga
-serwera HTTP (nie zadziała z `file://`):
+The page is static, but because of ES modules it needs an HTTP server and does not work from `file://`:
 
 ```bash
-# dowolny serwer statyczny, np.:
 npx serve -l 8080 .
-# lub
+# or
 php -S localhost:8080
-# lub po prostu wrzuć katalog do htdocs/www (Apache, nginx, WAMP/XAMPP)
+# or put the folder on any Apache or nginx server
 ```
 
-Następnie otwórz `http://localhost:8080` (lub odpowiedni adres).
+Then open `http://localhost:8080`. It also works on **GitHub Pages**: Settings → Pages → Deploy from branch → `main` / root.
 
-Działa też od ręki na **GitHub Pages** — Settings → Pages → Deploy from branch → `main` / root.
+The page has a strict Content-Security-Policy in `<meta>`: only its own scripts, styles and images. Protection from being put
+in a frame (`frame-ancestors`) cannot be set there, so the server has to send it in a header if you need it.
 
-Strona ma ścisłą politykę Content-Security-Policy w `<meta>` (tylko własne skrypty, style
-i obrazy, bez kodu i stylów inline). Ochrony przed osadzaniem w ramce (`frame-ancestors`) nie da
-się ustawić w `<meta>` — jeśli jest potrzebna, serwer musi wysłać ją w nagłówku.
+### A new version on a server
 
-### Nowa wersja na serwerze
+Only the files of the page go to the server: `index.html`, `sw.js`, `manifest.webmanifest`, `css/`, `js/`, `img/`, `.htaccess`
+and `LICENSE`. `.htaccess` makes the browser ask for a newer version of every file. On another server send the same header,
+`Cache-Control: no-cache`, or old and new files may meet after an update. The version is in `js/version.js` and stands beside
+the name of the page.
 
-Na serwer trafiają tylko pliki strony: `index.html`, `sw.js`, `manifest.webmanifest`, `css/`, `js/`, `img/`, `.htaccess`
-i `LICENSE`. Folderów `.git`, `.github`, `docs`, `tests` i `tools` się nie wgrywa. `.htaccess` każe przeglądarce pytać o nowszą wersję każdego pliku. Bez niego (albo bez
-takiego samego nagłówka `Cache-Control: no-cache` na innym serwerze) po aktualizacji mogą się spotkać stare i nowe pliki.
-Numer wersji jest w `js/version.js` i widać go obok nazwy strony.
+After every change of the files run `node tools/stamp.mjs`. It writes the list of files and their sum into `sw.js`, and that is
+how the browser notices a new version. People who have the page open see a message and get it after a refresh. To switch off
+work without the internet for everybody, replace `sw.js` with one line: `self.registration.unregister();`.
 
-Po każdej zmianie plików strony trzeba uruchomić `node tools/stamp.mjs`. Wpisuje do `sw.js` listę plików i ich sumę, a po niej
-przeglądarka poznaje nową wersję (pilnuje tego test). Kto ma stronę otwartą, zobaczy komunikat, a nową wersję dostanie po
-odświeżeniu. Żeby wyłączyć działanie bez internetu u wszystkich, wgraj w miejsce `sw.js` plik z jedną linią:
-`self.registration.unregister();`.
+## Tests
 
-## Testy
-
-Testy silnika, zasad, importu, formatowania liczb i zabezpieczeń zapisu — bez zależności,
-wbudowany runner Node.js (wersja 22.7 lub nowsza):
+Without dependencies, with the test runner of Node.js 22.7 or newer:
 
 ```bash
 node --test tests/
-TZ=Europe/Warsaw node --test tests/   # wyniki nie mogą zależeć od strefy czasowej
+TZ=Europe/Warsaw node --test tests/   # the results must not depend on the time zone
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) uruchamia je przy każdym pushu do `main`, tagu `v*`
-i pull requeście — w Node 22 i 24, w strefach UTC i Europe/Warsaw. Nieudane testy są widoczne
-jako adnotacje na stronie przebiegu.
+GitHub Actions runs them for every push to `main`, tag and pull request, in Node 22 and 24, in UTC and Europe/Warsaw.
 
-## Struktura projektu
+## Files
 
 ```
-index.html            # struktura strony i okna
-css/style.css         # style, wysoki kontrast, ograniczony ruch, arkusz wydruku
-js/app.js             # start, podsumowanie okresu i taryfy, przywracanie ustawień
-js/rules.js           # wspólne zasady: limity, zapis liczb i godzin, strefy, harmonogramy, import
-js/calculator.js      # silnik obliczeń
-js/calendar.js        # kalendarz: dni, dni tygodnia, święta
-js/state.js           # dane w localStorage, sprawdzane przy odczycie
-js/storage.js         # dostęp do localStorage odporny na blokadę i brak miejsca
-js/tariff-dialog.js   # okno taryfy
-js/device-dialog.js   # okno urządzenia i lista typowych urządzeń
-js/period-dialog.js   # okno okresu
-js/device-list.js     # lista urządzeń i podsumowanie
-js/compare.js         # porównanie taryf
-js/transfer.js        # eksport i import
-js/link.js            # link z wyliczeniem
-js/slots.js           # trzy profile
-js/validation.js      # komunikaty przy polach
-js/rows.js            # wiersze stref i godzin
-js/presets.js         # gotowe godziny G12 i G12w, typowe urządzenia
-js/tariff-text.js, js/device-text.js   # opisy słowami
-js/format.js          # liczby, kwoty i daty po polsku
-js/dialog.js          # okna: fokus, klawiatura, przycisk Wstecz w aplikacji
+index.html            the page and its windows
+css/style.css         styles, high contrast, less motion, print
+js/app.js             start, the sum, restoring the defaults
+js/rules.js           the common rules: limits, numbers and hours, zones, periods, import
+js/calculator.js      the calculation
+js/calendar.js        days, days of the week, holidays
+js/state.js           the data in localStorage, checked when they are read
+js/storage.js         access to localStorage that survives a block and a lack of space
+js/tariff-dialog.js   the window of the tariff
+js/device-dialog.js   the window of a device and the list of typical devices
+js/period-dialog.js   the window of the period
+js/device-list.js     the list of devices and the summary
+js/compare.js         the comparison of tariffs
+js/transfer.js        export and import
+js/link.js            the link with a calculation
+js/slots.js           three profiles
+js/validation.js      messages by the fields
+js/rows.js            rows of zones and hours
+js/presets.js         ready hours of G12 and G12w, typical devices
+js/tariff-text.js, js/device-text.js   descriptions in words
+js/format.js          numbers, amounts and dates in Polish
+js/dialog.js          windows: focus, keyboard, the Back button in the app
 js/dom.js, js/notice.js, js/version.js, js/install.js
-sw.js                 # działanie bez internetu
-manifest.webmanifest  # nazwa i ikony aplikacji
-tools/stamp.mjs       # wpisuje pliki i ich sumę do sw.js
-.htaccess             # nagłówki dla serwera Apache
-tests/                # testy (node --test tests/)
+sw.js                 work without the internet
+manifest.webmanifest  the name and the icons of the app
+tools/stamp.mjs       writes the files and their sum into sw.js
+.htaccess             headers for Apache
+tests/                tests (node --test tests/)
 ```
 
-## Technologie
+Plain JavaScript (ES modules), HTML and CSS, without a build step and without dependencies.
 
-Vanilla JavaScript (ES Modules), HTML5, CSS3. Zero zależności runtime.
-
-## Licencja
+## License
 
 [MIT](LICENSE) © TryHackX — [tryhackx.org](https://tryhackx.org)

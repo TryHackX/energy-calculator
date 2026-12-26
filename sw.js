@@ -1,4 +1,4 @@
-const BUILD = "16b9ead600fee2fe";
+const BUILD = "7c20ebb8a8531914";
 const FILES = [
     "css/style.css",
     "img/favicon.svg",
